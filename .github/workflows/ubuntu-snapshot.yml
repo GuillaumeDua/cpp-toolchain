@@ -36,15 +36,56 @@ jobs:
             exit 0
           fi
 
+          # The suites apt reads in the images, taken from the base image rather than spelled out here:
+          # the snapshot realignment rewrites the host in these sources and leaves the suite names alone.
+          #   Only the stanzas that realignment rewrites, matched on the same three hosts its sed does:
+          #   a suite apt reads from anywhere else is not on snapshot.ubuntu.com, and curling it there
+          #   would fail a timestamp that is perfectly usable.
+          #   `cat` over the glob, never failing, so a base image that declares its sources some other
+          #   way reaches the guard below instead of dying inside the substitution under `set -e`.
+          base=$(grep -oP '^ARG BASE_IMAGE=\K\S+' Dockerfile)
+          suites=$(docker run --rm "${base}" sh -c 'cat /etc/apt/sources.list.d/*.sources 2>/dev/null || true' \
+              | awk 'BEGIN { RS = ""; FS = "\n" }
+                     {
+                         uris = ""; suites = ""
+                         for (field = 1; field <= NF; field++) {
+                             if ($field ~ /^URIs:/)   { uris = $field }
+                             if ($field ~ /^Suites:/) { suites = $field; sub(/^Suites:[ \t]*/, "", suites) }
+                         }
+                         if (uris ~ /(archive|security|ports)\.ubuntu\.com/ && suites != "") { print suites }
+                     }' \
+              | xargs)
+          [ -n "${suites}" ] || { echo "::error::${base} declares no Ubuntu archive suite in /etc/apt/sources.list.d/*.sources"; exit 1; }
+          echo "suites=[${suites}]"
+
           # Never propose a timestamp the archive cannot actually serve: a snapshot that 404s would
           # break every build until someone reverted it.
-          #   The suites track BASE_IMAGE (ubuntu:24.04 -> noble); a base image bump to a new LTS
-          #   needs this list updated with it.
-          for suite in noble noble-updates noble-security; do
+          #   404 is the archive's verdict on the timestamp, and no retry changes it.
+          #   A 5xx, or a transport error - which curl reports as 000, having no HTTP status - says
+          #   nothing about the timestamp: snapshot.ubuntu.com answers 503 under load, which is why
+          #   `runtime` sets `Acquire::Retries` for apt. Retried here for the same reason, so a
+          #   degraded archive costs a few more requests rather than the month's bump.
+          attempts=5
+          for suite in ${suites}; do
             url="https://snapshot.ubuntu.com/ubuntu/${candidate}/dists/${suite}/Release"
-            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 30 "${url}")
+            for attempt in $(seq "${attempts}"); do
+              code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 30 "${url}" || true)
+              case "${code}" in
+                200) break ;;
+                000 | 5??) ;;
+                *) break ;;
+              esac
+              if [ "${attempt}" -lt "${attempts}" ]; then
+                delay=$((attempt * 15))
+                echo "  ${suite}: HTTP ${code} (attempt ${attempt}/${attempts}) - retrying in ${delay}s"
+                sleep "${delay}"
+              fi
+            done
             if [ "${code}" != "200" ]; then
-              echo "::error::snapshot ${candidate} does not serve ${suite} (HTTP ${code}) - keeping ${current}"
+              case "${code}" in
+                404) echo "::error::snapshot ${candidate} does not exist (${suite} -> HTTP 404) - keeping ${current}" ;;
+                *)   echo "::error::snapshot.ubuntu.com did not answer for ${suite} after ${attempts} attempts (last HTTP ${code}) - keeping ${current}" ;;
+              esac
               exit 1
             fi
             echo "  ${suite} ok"
@@ -56,6 +97,7 @@ jobs:
             echo "changed=true"
             echo "current=${current}"
             echo "candidate=${candidate}"
+            echo "suites=${suites}"
           } >> "$GITHUB_OUTPUT"
 
       # A pull request GITHUB_TOKEN opens leaves its workflow runs in `action_required`,
@@ -82,7 +124,7 @@ jobs:
             | from | `${{ steps.snapshot.outputs.current }}` |
             | to | `${{ steps.snapshot.outputs.candidate }}` |
 
-            All three suites (`noble`, `noble-updates`, `noble-security`) were verified to resolve before this PR was opened.
+            Every Ubuntu archive suite the base image declares - `${{ steps.snapshot.outputs.suites }}` - resolves at the new timestamp.
             The build gate is the real check: if the new snapshot cannot satisfy the apt dependencies, this stays red and the previous timestamp holds.
 
             Opened by [ubuntu-snapshot](.github/workflows/ubuntu-snapshot.yml) - Renovate cannot track this pin,
