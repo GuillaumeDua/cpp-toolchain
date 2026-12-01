@@ -198,6 +198,8 @@ if [[ ${arg_list_installed} == 1 ]]; then
     exit 0
 fi
 
+codename=$(lsb_release -cs)
+
 # --- precondition: sudoer ---
 
 if [ "$EUID" -ne 0 ]; then
@@ -212,8 +214,6 @@ for temporary in "${internal_script_path}" "${gpg_key_path}"; do
         exit 1
     fi
 done
-
-codename=$(lsb_release -cs)
 
 apt_llvm_base_url='https://apt.llvm.org'
 external_script_url="${apt_llvm_base_url}/llvm.sh"
@@ -251,9 +251,38 @@ list_to_install_llvm_versions(){
     grep -oP $llvm_version_to_install_regex ${internal_script_path} | uniq | sort -n
 }
 
+# The development major is the one apt.llvm.org serves from the suite with no suffix.
+llvm_development_version=$(grep -oP '^LLVM_VERSION_PATTERNS\[\K[0-9]+(?=\]="")' "${internal_script_path}" || true)
+llvm_supported_versions=$(grep -oP '^LLVM_VERSION_PATTERNS\[\K[0-9]+' "${internal_script_path}" | sort -n -u)
+
+# served_llvm_versions - the majors apt.llvm.org publishes a suite for on this codename, one per line.
+#   The installer's table lists the majors it supports on any codename, while apt.llvm.org prunes old majors per codename.
+#   Read from the server's directory index, so the result is empty when that index is unreachable or changes shape.
+#   Not retried: an empty result leaves the installer's table in charge, below.
+served_llvm_versions(){
+    local suite
+    wget "${wget_options[@]}" -O - "${apt_llvm_base_url}/${codename}/dists/" 2>/dev/null \
+    | grep -oP "href=\"\Kllvm-toolchain-${codename}(-[0-9]+)?(?=/\")" \
+    | while read -r suite; do
+        case "${suite}" in
+            "llvm-toolchain-${codename}" ) [ -z "${llvm_development_version}" ] || echo "${llvm_development_version}" ;;
+            * )                            echo "${suite##*-}" ;;
+        esac
+      done \
+    | sort -n -u
+}
+
 # --- which versions ---
 llvm_latest_stable=$(grep -oP '^CURRENT_LLVM_STABLE=\K(\d+)' ${internal_script_path})
-all_llvm_versions_available=$(list_to_install_llvm_versions)
+llvm_served_versions=$(served_llvm_versions)
+if [ -n "${llvm_served_versions}" ]; then
+    # Intersected with the table, because the installer refuses a major it does not list, served or not.
+    all_llvm_versions_available=$(grep -Fx -f <(echo "${llvm_served_versions}") <<< "${llvm_supported_versions}" || true)
+else
+    warning "could not read the suites apt.llvm.org publishes for [${codename}] from [${apt_llvm_base_url}/${codename}/dists/]" \
+            "- falling back to the upstream installer's table, which may list majors this codename does not serve"
+    all_llvm_versions_available=$(list_to_install_llvm_versions)
+fi
 
 if [ "$arg_versions" = 'all' ]; then
     llvm_versions=$all_llvm_versions_available
@@ -282,6 +311,15 @@ if [ -z "$llvm_versions" ]; then
 fi
 if [[ ! $(echo -n $llvm_versions) =~  ^[0-9]+( [0-9]+)*$ ]]; then
     error "invalid versions range: [$llvm_versions]"
+fi
+
+# An unserved major configures a suite that 404s, which fails inside the upstream installer after every retry,
+#   with nothing naming the cause.
+if [ -n "${llvm_served_versions}" ]; then
+    for version in ${llvm_versions}; do
+        grep -qx -- "${version}" <<< "${llvm_served_versions}" \
+        || error "LLVM [${version}] is not served by apt.llvm.org for [${codename}] - it serves: [$(echo ${llvm_served_versions})]"
+    done
 fi
 
 ## --- list mod ? ---
@@ -372,14 +410,12 @@ runtime_libraries_for(){
 #       deb ${BASE_URL}/${CODENAME}/ llvm-toolchain${LINKNAME}${LLVM_VERSION_STRING} main
 #   LLVM_VERSION_STRING is '-<major>' for every published major but one:
 #       the development version is served from the suite with no suffix.
-#   Which major that is, is read out of the installer rather than assumed,
-#   the same way the available versions and CURRENT_LLVM_STABLE already are.
+#   Which major that is, is read out of the installer rather than assumed: llvm_development_version.
 add_apt_llvm_repository(){
     local version="$1"
-    local unversioned suffix="-$1"
+    local suffix="-$1"
 
-    unversioned=$(grep -oP '^LLVM_VERSION_PATTERNS\[\K[0-9]+(?=\]="")' "${internal_script_path}")
-    [ "${version}" != "${unversioned}" ] || suffix=''
+    [ "${version}" != "${llvm_development_version}" ] || suffix=''
 
     run_with_retries "${max_attempts}" "adding the apt.llvm.org repository for [${version}]" \
         add-apt-repository -y "deb ${apt_llvm_base_url}/${codename}/ llvm-toolchain-${codename}${suffix} main" \
