@@ -166,6 +166,18 @@ esac
 
 arg_cleanup=$(to_boolean "${arg_cleanup}")
 
+arg_alias=$(to_boolean "${arg_alias}")
+
+case "${arg_versions}" in
+    all | latest | latest-stable ) ;;
+    * ) [[ "${arg_versions}" =~ ^\>=[0-9]+$ || "${arg_versions}" =~ ^[0-9]+( [0-9]+)*$ ]] \
+          || error "invalid --versions=[${arg_versions}] - expected one of: all, latest, latest-stable, >=<number>, space-separated numbers" ;;
+esac
+
+# Resolved this early so that error_diagnosis reports it for an invalid argument too.
+# Tolerated empty until the installation needs it: --list-installed reads dpkg alone, and runs in the runtime image, which purges lsb-release.
+codename=$(lsb_release -cs 2>/dev/null || true)
+
 log "arguments - versions:          [${arg_versions}]"
 log "arguments - silent:            [${arg_silent}]"
 log "arguments - alias:             [${arg_alias}]"
@@ -198,7 +210,7 @@ if [[ ${arg_list_installed} == 1 ]]; then
     exit 0
 fi
 
-codename=$(lsb_release -cs)
+[ -n "${codename}" ] || error "cannot resolve the apt codename: [lsb_release -cs] answered nothing - install lsb-release"
 
 # --- precondition: sudoer ---
 
@@ -300,8 +312,6 @@ elif [[ "$arg_versions" =~  ^\>=[0-9]+$ ]]; then
 elif [[ "$arg_versions" =~  ^[0-9]+( [0-9]+)*$ ]]; then
     log "using user-provided version(s) list: [${arg_versions}]"
     llvm_versions="${arg_versions}"
-elif [ ! -z "$arg_versions" ]; then
-    error "invalid value for argument version [${arg_versions}]"
 fi
 
 if [ -z "$llvm_versions" ]; then
@@ -508,8 +518,6 @@ log "LLVM versions now detected: [$(echo -e $(list_installed_llvm_versions))]"
 echo -e "${llvm_versions}" # result for the caller
 
 # --- Create aliases ---
-arg_alias=$(to_boolean "${arg_alias}")
-
 if [[ "${arg_alias}" == 1 ]]; then
     log "alias: adding aliases for [bash zsh]"
     [[ -f '/etc/bash.bashrc' ]] && echo llvm_versions=\'${llvm_versions}\' >> /etc/bash.bashrc;
