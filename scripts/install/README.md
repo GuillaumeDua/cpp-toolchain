@@ -115,6 +115,11 @@ Wraps the upstream [`apt.llvm.org/llvm.sh`](https://apt.llvm.org/llvm.sh) instal
 | `-c`, `--cleanup`        | boolean | `0`             | Purge any pre-existing `llvm-*`/`lldb-*`/`clang-*`/`python3-lldb-*` packages before installing           |
 | `-h`, `--help`           | -       | -               | Display usage                                                                                            |
 
+The available versions are **per codename**: the suites [apt.llvm.org](https://apt.llvm.org) publishes for the host's codename, development major included, so `latest` resolves to the development major.  
+Old majors are pruned per codename - on `noble`, 16 is not served, while `jammy` still has it.  
+A requested major that is not served is refused before anything is installed, with the majors that are.  
+When the server's directory index cannot be read, the script warns and falls back to every major the upstream installer supports, which may include unserved ones.
+
 The three modes are tiered, and each one selects both the **packages installed** and the **`update-alternatives` registered**:
 
 | `--mode`       | Installs                                                                     | Registers unversioned                                               |
