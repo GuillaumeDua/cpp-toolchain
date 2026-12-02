@@ -9,7 +9,7 @@ Each `v<major>.<minor>.yaml` here is the authoritative record of one release:
 - the exact commit that was built
 - the manifest digest of every published stage
 - what every published stage installed where a pin cannot say it: the distribution point release
-  and archive snapshot, the compilers, the standard libraries with their ABI levels, and the
+  and archive snapshot, the compilers, the standard libraries with their package versions and ABI levels, and the
   toolchain commands
 - which stage first carries each of them, in `introduced:`, which no single image can be asked
 

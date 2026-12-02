@@ -136,8 +136,7 @@ Every release note lists the versions that release pins - compilers, build syste
 A pin is what the image **requests**, which is not always what it carries.
 `GCC` and `Clang` pin a **major** and install from rolling apt sources (`ppa:ubuntu-toolchain-r/test` and `apt.llvm.org`), so two builds of the same commit weeks apart can carry different patch releases of the same compiler major.  
 `ubuntu:24.04` is a rolling tag that resolves to whichever point release is current, and the Ubuntu archive behind it is pinned by `UBUNTU_SNAPSHOT`; the rest pins an upstream version.
-The standard libraries carry no pin at all, so they get a table of their own, with the ABI levels a binary is linked against.
-
+The standard libraries carry no pin at all, so they get a table of their own, with the full version of the package that installed each one and the ABI levels a binary is linked against.
 > [!NOTE]
 > **On host architecture**:
 >

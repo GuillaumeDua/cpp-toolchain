@@ -392,14 +392,17 @@ def collected_yaml(versions, introduced):
 
 
 # How a library's companion keys read once a table has named the package.
-FIELD_LABELS = {"abi": "(ABI)", "cxxabi": "(C++ ABI)"}
+FIELD_LABELS = {"abi": "(ABI)", "cxxabi": "(C++ ABI)", "package": "(package version)"}
+
+# The order a library's fields read in, in its table row and among its changes.
+LIBRARY_COLUMNS = ("version", "abi", "cxxabi", "package")
 
 # The key grammar is the schema's: a record is validated against the same split that reads it here.
 split_key = schema.split_key
 
 
 def library_rows(collected):
-    """(package, version, abi, cxxabi) per package, the companion keys folded into their row.
+    """(package, version, abi, cxxabi, package version) per package, the companion keys folded into their row.
 
     The record keeps them apart so each moves on its own in a diff; a table reads better paired.
     """
@@ -407,7 +410,7 @@ def library_rows(collected):
     for name, value in sorted(collected.items()):
         package, field = split_key(name, collected)
         rows.setdefault(package, {})[field] = value
-    return [(package, fields.get("version", ""), fields.get("abi", ""), fields.get("cxxabi", ""))
+    return [(package, *(fields.get(field, "") for field in LIBRARY_COLUMNS))
             for package, fields in sorted(rows.items())]
 
 
@@ -566,10 +569,10 @@ def libraries_table(versions, introduced):
     libraries = versions.get("libraries") or {}
     if not libraries:
         return []
-    out = ["", "| Library | Version | ABI | C++ ABI | Stage introducing |",
-           "| --- | --- | --- | --- | --- |"]
-    for package, version, abi, cxxabi in library_rows(libraries):
-        cells = " | ".join(f"`{field}`" if field else "" for field in (version, abi, cxxabi))
+    out = ["", "| Library | Version | ABI | C++ ABI | Package version | Stage introducing |",
+           "| --- | --- | --- | --- | --- | --- |"]
+    for package, *fields in library_rows(libraries):
+        cells = " | ".join(f"`{field}`" if field else "" for field in fields)
         stages = render_stages(stage_cell("libraries", [package], introduced))
         out.append(f"| `{package}` | {cells} | {stages} |")
     return out
@@ -634,6 +637,7 @@ def installed_changes(current, previous):
     """A table row per collected value that moved, in group order.
 
     Flat rather than nested under the group: a collected name already says which one it is in.
+    Libraries sort by package rather than by key: `libc6-i386` sorts before `libc6-package`.
     """
     rows = []
     for group in schema.VERSION_GROUPS:
@@ -647,7 +651,13 @@ def installed_changes(current, previous):
             package, field = split_key(name, known)
             return package if field == "version" else f"{package} {FIELD_LABELS[field]}"
 
-        rows += diff_rows(moved_pins(now, before), label, lambda name, value: f"`{value}`")
+        def by_package(name):
+            package, field = split_key(name, known)
+            return package, LIBRARY_COLUMNS.index(field)
+
+        moved = moved_pins(now, before)
+        order = sorted(moved, key=by_package) if group == "libraries" else ()
+        rows += diff_rows(moved, label, lambda name, value: f"`{value}`", order=order)
     return rows
 
 

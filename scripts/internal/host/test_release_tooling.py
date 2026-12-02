@@ -344,6 +344,7 @@ class Versions(unittest.TestCase):
             "libstdc++6": "15",
             "libstdc++6-abi": "GLIBCXX_3.4.34",
             "libstdc++6-cxxabi": "CXXABI_1.3.16",
+            "libstdc++6-package": "15.2.0-14ubuntu1~24~ppa1",
             "libc++1-22": "22.1.8",
             "libc++1-22-abi": "LIBCPP_ABI_1",
             "libc++1-22-cxxabi": "libc++abi.so.1",
@@ -430,12 +431,13 @@ class Versions(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 render_manifest.collected_by_stage(base)
 
-    def test_both_abi_fields_fold_into_the_row_they_belong_to(self):
+    def test_the_companion_keys_fold_into_the_row_they_belong_to(self):
+        # libc++1-22 carries no `-package` key, as no record up to v1.7 does.
         self.assertEqual(
             render_manifest.library_rows(self.COLLECTED["libraries"]),
             [
-                ("libc++1-22", "22.1.8", "LIBCPP_ABI_1", "libc++abi.so.1"),
-                ("libstdc++6", "15", "GLIBCXX_3.4.34", "CXXABI_1.3.16"),
+                ("libc++1-22", "22.1.8", "LIBCPP_ABI_1", "libc++abi.so.1", ""),
+                ("libstdc++6", "15", "GLIBCXX_3.4.34", "CXXABI_1.3.16", "15.2.0-14ubuntu1~24~ppa1"),
             ],
         )
 
@@ -446,18 +448,19 @@ class Versions(unittest.TestCase):
 
     def test_a_package_whose_name_ends_in_a_field_keeps_it(self):
         # Only a suffix whose package was collected too is a companion key.
-        self.assertEqual(render_manifest.library_rows({"weird-abi": "1"}), [("weird-abi", "1", "", "")])
+        self.assertEqual(render_manifest.library_rows({"weird-abi": "1"}), [("weird-abi", "1", "", "", "")])
 
     def test_the_companion_keys_share_their_package_stage(self):
         # One stage per component, not one per collected key.
         introduced = {"libraries": {"libstdc++6": "runtime"}}
         self.assertEqual(render_manifest.libraries_table(self.COLLECTED, introduced)[-1],
-                         "| `libstdc++6` | `15` | `GLIBCXX_3.4.34` | `CXXABI_1.3.16` | `runtime` |")
+                         "| `libstdc++6` | `15` | `GLIBCXX_3.4.34` | `CXXABI_1.3.16` | `15.2.0-14ubuntu1~24~ppa1`"
+                         " | `runtime` |")
 
     def test_only_the_libraries_keep_a_table_of_their_own(self):
         # The compilers and the distribution merge into the pin table; the libraries carry no pin.
         self.assertEqual(render_manifest.libraries_table(self.COLLECTED, {})[1],
-                         "| Library | Version | ABI | C++ ABI | Stage introducing |")
+                         "| Library | Version | ABI | C++ ABI | Package version | Stage introducing |")
 
     def test_changes_are_flat_and_in_group_order(self):
         previous = {
@@ -478,6 +481,24 @@ class Versions(unittest.TestCase):
                         libraries=dict(self.COLLECTED["libraries"], **{"libstdc++6": "14"}))
         self.assertEqual(render_manifest.installed_changes(self.COLLECTED, previous),
                          ["| libstdc++6 | `14` | `15` |"])
+
+    def test_a_package_version_new_to_the_record_reads_as_its_own_row(self):
+        libraries = {name: value for name, value in self.COLLECTED["libraries"].items()
+                     if not name.endswith("-package")}
+        previous = dict(self.COLLECTED, libraries=libraries)
+        self.assertEqual(render_manifest.installed_changes(self.COLLECTED, previous),
+                         ["| libstdc++6 (package version) | - | `15.2.0-14ubuntu1~24~ppa1` |"])
+
+    def test_library_changes_sort_by_package_then_column(self):
+        # As keys, `libc6-i386` sorts between `libc6-abi` and `libc6-package`.
+        now = {"libc6": "2.40", "libc6-abi": "GLIBC_2.40", "libc6-package": "2.40-0ubuntu1",
+               "libc6-i386": "2.40", "libc6-i386-package": "2.40-0ubuntu1"}
+        before = {"libc6": "2.39", "libc6-abi": "GLIBC_2.39", "libc6-package": "2.39-0ubuntu8.9",
+                  "libc6-i386": "2.39", "libc6-i386-package": "2.39-0ubuntu8.9"}
+        rows = render_manifest.installed_changes({"libraries": now}, {"libraries": before})
+        self.assertEqual([row.split(" | ")[0] for row in rows],
+                         ["| libc6", "| libc6 (ABI)", "| libc6 (package version)",
+                          "| libc6-i386", "| libc6-i386 (package version)"])
 
     def test_nothing_moved_is_no_rows(self):
         self.assertEqual(render_manifest.installed_changes(self.COLLECTED, self.COLLECTED), [])

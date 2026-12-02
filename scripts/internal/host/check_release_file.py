@@ -87,7 +87,8 @@ TOP_LEVEL_KEYS = {"version", "candidate", "commit", "digests", "bumps", "version
 VERSION_GROUPS = ("distribution", "compilers", "libraries", "tools")
 
 # What a collected library key carries beyond its package, longest first: `-cxxabi` also ends in `-abi`.
-LIBRARY_FIELDS = ("-cxxabi", "-abi")
+# `-package` is the full dpkg version, absent from the records up to v1.7.
+LIBRARY_FIELDS = ("-cxxabi", "-abi", "-package")
 
 
 def split_key(name, collected):
@@ -238,7 +239,7 @@ def validate(path, data):
     # `introduced:` says which stage first carries each component, and is a superset of `versions:`
     # rather than a mirror of it: a component whose version no package states - vcpkg, conan and
     # doxygen are installed outside apt - still has a stage.
-    # It is keyed per component, so a library's `-abi` and `-cxxabi` keys fold onto their package
+    # It is keyed per component, so a library's `-abi`, `-cxxabi` and `-package` keys fold onto their package
     # instead of repeating its stage three times.
     introduced = data.get("introduced")
     if introduced is not None:
