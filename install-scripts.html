@@ -309,6 +309,10 @@ document.addEventListener('DOMContentLoaded',() => { initNavTree('install-script
 <tr class="markdownTableRowEven">
 <td class="markdownTableBodyNone"><span class="tt">-h</span>, <span class="tt">--help</span>  </td><td class="markdownTableBodyNone">-  </td><td class="markdownTableBodyNone">-  </td><td class="markdownTableBodyNone">Display usage  </td></tr>
 </table>
+<p>The available versions are <b>per codename</b>: the suites <a href="https://apt.llvm.org">apt.llvm.org</a> publishes for the host's codename, development major included, so <span class="tt">latest</span> resolves to the development major. <br  />
+ Old majors are pruned per codename - on <span class="tt">noble</span>, 16 is not served, while <span class="tt">jammy</span> still has it. <br  />
+ A requested major that is not served is refused before anything is installed, with the majors that are. <br  />
+ When the server's directory index cannot be read, the script warns and falls back to every major the upstream installer supports, which may include unserved ones.</p>
 <p>The three modes are tiered, and each one selects both the <b>packages installed</b> and the <b><span class="tt">update-alternatives</span> registered</b>:</p>
 <table class="markdownTable">
 <tr class="markdownTableHead">
