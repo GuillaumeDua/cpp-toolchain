@@ -59,11 +59,13 @@ collect_compilers(){
 # Both ABI fields get keys of their own, because they move independently of the version beside them
 # and of each other. What each one means per implementation belongs to scripts/checks/README.md,
 # which documents the two probes that emit them.
+# The `-package` key holds the full dpkg version, which the upstream one beside it cuts down:
+# libstdc++6 `16-20260315-1ubuntu1~24~ppa1`, a GCC 16 snapshot built by the toolchain PPA, reads `16`.
 collect_stdlibs(){
     local probe="$1"
     shift
 
-    local row pair package
+    local row pair package package_version
     local -A field
 
     [ -r "${probe}" ] \
@@ -81,6 +83,9 @@ collect_stdlibs(){
         [ "${field[version]:--}" != '-' ] && echo "libraries.${package}=${field[version]}"
         [ "${field[abi]:--}"     != '-' ] && echo "libraries.${package}-abi=${field[abi]}"
         [ "${field[cxxabi]:--}"  != '-' ] && echo "libraries.${package}-cxxabi=${field[cxxabi]}"
+
+        package_version=$(dpkg-query -W -f='${Version}' "${package}" 2>/dev/null)
+        [ -n "${package_version}" ] && echo "libraries.${package}-package=${package_version}"
     done < <(bash "${probe}" "$@" 2>/dev/null)
 }
 
