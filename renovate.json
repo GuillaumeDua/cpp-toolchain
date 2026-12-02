@@ -60,6 +60,12 @@
       "minimumReleaseAge": "3 days"
     },
     {
+      "description": "One include-what-you-use release builds against one clang major (see IWYU_VERSION in the Dockerfile), so the two move in a single pull request. separateMajorMinor is off because every LLVM_VERSIONS bump is a major update, and by default Renovate puts a group's major and non-major updates on separate branches",
+      "matchDepNames": ["llvm/llvm-project", "include-what-you-use/include-what-you-use"],
+      "groupName": "LLVM and include-what-you-use",
+      "separateMajorMinor": false
+    },
+    {
       "matchDatasources": ["docker"],
       "groupName": "Docker images",
       "addLabels": ["docker"]
