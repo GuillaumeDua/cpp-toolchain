@@ -78,7 +78,7 @@ ARG NINJA_VERSION=1.13.2
 
 # vcpkg release tag - dated, so loose versioning rather than semver.
 # renovate: datasource=github-tags depName=microsoft/vcpkg versioning=loose
-ARG VCPKG_VERSION=2026.06.24
+ARG VCPKG_VERSION=2026.10.16
 
 # renovate: datasource=pypi depName=conan
 ARG CONAN_VERSION=2.31.1
