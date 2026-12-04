@@ -96,7 +96,7 @@ ARG BUILD2_VERSION=0.16.0
 #   Matched by its own renovate.json manager: a digest pin needs currentDigest rather than
 #   currentValue, which the annotation manager above cannot express.
 # renovate: datasource=git-refs depName=https://github.com/ohmyzsh/ohmyzsh currentValue=master
-ARG OHMYZSH_COMMIT=7ea697fd8138550ddf7262456d412f0dcd1cbf84
+ARG OHMYZSH_COMMIT=2dee1cb94f5221de0bc13f4f3fa3680d58207f9e
 
 # renovate: datasource=github-tags depName=romkatv/powerlevel10k extractVersion=^v(?<version>.+)$
 ARG POWERLEVEL10K_VERSION=1.21.0
