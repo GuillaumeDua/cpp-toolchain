@@ -99,7 +99,7 @@ ARG BUILD2_VERSION=0.16.0
 ARG OHMYZSH_COMMIT=7ea697fd8138550ddf7262456d412f0dcd1cbf84
 
 # renovate: datasource=github-tags depName=romkatv/powerlevel10k extractVersion=^v(?<version>.+)$
-ARG POWERLEVEL10K_VERSION=1.20.0
+ARG POWERLEVEL10K_VERSION=1.21.0
 
 # An ARG rather than an ENV: an ENV would publish this staging path in the environment of every
 # image from `build` up, and `dev` deletes the directory it names.
