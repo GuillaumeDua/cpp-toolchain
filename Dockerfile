@@ -89,7 +89,7 @@ ARG DOXYGEN_RELEASE=Release_1_18_0
 
 # What build2.sh downloads is verified against the `sha256` sidecar published beside it rather than a hash pinned here, so a version bump stays a one-line change.
 # renovate: datasource=github-tags depName=build2/build2-toolchain extractVersion=^v(?<version>.+)$
-ARG BUILD2_VERSION=0.16.0
+ARG BUILD2_VERSION=0.18.1
 
 # oh-my-zsh publishes no releases and no tags - a commit is the only stable identifier it has, so it
 #   is pinned by SHA and Renovate follows the branch head via the git-refs datasource.
