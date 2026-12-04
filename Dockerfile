@@ -81,7 +81,7 @@ ARG NINJA_VERSION=1.13.2
 ARG VCPKG_VERSION=2026.10.16
 
 # renovate: datasource=pypi depName=conan
-ARG CONAN_VERSION=2.31.1
+ARG CONAN_VERSION=2.35.0
 
 # Doxygen tags use underscores (Release_1_18_0) while the download asset uses dots - doxygen.sh derives both.
 # renovate: datasource=github-releases depName=doxygen/doxygen versioning=regex:^Release_(?<major>\d+)_(?<minor>\d+)_(?<patch>\d+)$
