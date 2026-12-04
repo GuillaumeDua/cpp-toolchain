@@ -69,7 +69,7 @@ ARG IWYU_VERSION=0.26
 #   The strict x.y.z tail drops release candidates (v4.4.0-rc3) rather than relying on Renovate's
 #   unstable-filtering default, matching the GCC and LLVM patterns above.
 # renovate: datasource=github-releases depName=Kitware/CMake extractVersion=^v(?<version>\d+\.\d+\.\d+)$
-ARG CMAKE_VERSION=4.4.0
+ARG CMAKE_VERSION=4.5.1
 
 # Ninja, from the pre-built binary upstream publishes per platform.
 #   The archive's `ninja-build` is 1.11.1, from August 2022, and the snapshot above freezes it there.
