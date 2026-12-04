@@ -55,10 +55,10 @@ jobs:
   # ------------------------------------------------------------------------------------------
   promote:
     if: github.event_name == 'push'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # tags for the supersession assert, history for the release-note diff
 
@@ -270,7 +270,7 @@ jobs:
   # ------------------------------------------------------------------------------------------
   build-and-push:
     if: github.event_name != 'push'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     # Observed runs take up to 13 minutes. The retry budget bounds what one build-stages.sh invocation
     # spends waiting, and this job makes four, so this is the backstop over all of them.
     timeout-minutes: 120
@@ -283,7 +283,7 @@ jobs:
       MAX_BUILD_ATTEMPTS: 7
     steps:
       - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # need history + tags to assert containment in main and to compute the next version
 
@@ -416,7 +416,7 @@ jobs:
       # see docker-build.yml, and .claude/context.md for what they do and do not carry.
       - name: Set up Docker Buildx
         if: steps.changed.outputs.skip != 'true'
-        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Log in to both registries
         if: steps.changed.outputs.skip != 'true'
