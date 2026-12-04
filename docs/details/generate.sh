@@ -32,7 +32,7 @@ readonly DOXYGEN_PIN_SOURCE="Dockerfile"
 
 # The theme is not installed in any image, so its pin lives here.
 # renovate: datasource=github-releases depName=jothepro/doxygen-awesome-css
-readonly DOXYGEN_AWESOME_PIN=v2.4.2
+readonly DOXYGEN_AWESOME_PIN=v2.5.0
 
 # doxygen 1.17.0 prints the text of every link to a heading twice (doxygen issue #12155, fixed in 1.18.0).
 # ```mermaid fences come out as diagrams rather than code blocks from 1.17.0 on (doxygen PR #12069).
