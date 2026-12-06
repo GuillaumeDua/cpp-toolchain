@@ -315,11 +315,13 @@ RUN \
     && /opt/vcpkg/bootstrap-vcpkg.sh -disableMetrics            \
     && ln -s /opt/vcpkg/vcpkg /usr/local/bin/vcpkg
 ARG CONAN_VERSION
+# conan through pipx, which works around pip's "error: externally-managed-environment".
+#   pipx defaults to the installing user's ~/.local, which is /root/.local here: off the image's PATH,
+#   and unreadable for any other user. PIPX_HOME and PIPX_BIN_DIR move the venv to /opt and the command to /usr/local/bin.
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
-    # conan (with work-around for pip "error: externally-managed-environment")
     apt-get update -qqy && apt-get install -qqy --no-install-recommends \
         pipx                                                    \
-    && (pipx install "conan==${CONAN_VERSION}" > /dev/null) \
+    && (PIPX_HOME=/opt/pipx PIPX_BIN_DIR=/usr/local/bin pipx install "conan==${CONAN_VERSION}" > /dev/null) \
     && rm -rf /var/lib/apt/lists/*
 
 # C++ toolchain: GNU/GCC

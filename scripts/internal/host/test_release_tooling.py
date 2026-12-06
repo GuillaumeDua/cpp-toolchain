@@ -8,9 +8,10 @@ and the fourth guards the pins the first one reads out of the Dockerfile.
 Nothing else exercises any of them outside a real rc build.
 
 Scoped to the behavior the release-note work changes.
-`parse`, `check_supersession` and the `--print-*` accessors are left out on purpose:
+`check_supersession` and the `--print-*` accessors are left out on purpose:
 nothing there changes them, and asserting that `--print-stages normal` returns the tuple it is
 defined as proves nothing.
+`parse` is covered for the base image's digest alone.
 
 Fixtures are inline rather than the live Dockerfile and releases/, so a pin bump never turns a
 test red.
@@ -21,6 +22,7 @@ Usage, from the repository root:
 
 import contextlib
 import io
+import json
 import pathlib
 import subprocess
 import sys
@@ -134,6 +136,34 @@ class RenderVersion(unittest.TestCase):
     def test_no_scheme_is_verbatim(self):
         self.assertEqual(render_manifest.render_version("2026.06.24", None), "2026.06.24")
         self.assertEqual(render_manifest.render_version("0.16.0", "loose"), "0.16.0")
+
+
+class BaseImageDigest(unittest.TestCase):
+    """A digest-only move of `ubuntu:24.04` is a different base image, so the diff has to see it."""
+
+    # renovate.json's BASE_IMAGE manager, inline.
+    RENOVATE = json.dumps({"customManagers": [{
+        "managerFilePatterns": ["/^Dockerfile$/"],
+        "matchStrings": ["ARG BASE_IMAGE=(?<depName>[^:@\\s]+):(?<currentValue>[^@\\s]+)"
+                         "(@(?<currentDigest>sha256:[a-f0-9]+))?"],
+    }]})
+
+    def pins(self, digest):
+        return render_manifest.parse(f"ARG BASE_IMAGE=ubuntu:24.04@sha256:{digest}\n", self.RENOVATE)[0]
+
+    def test_the_pin_keeps_the_tag_and_a_shortened_digest(self):
+        self.assertEqual(self.pins("4fbb8e6a8395" + "0" * 52), {"ubuntu": "24.04@sha256:4fbb8e6a8395"})
+
+    def test_a_digest_only_move_is_a_bump(self):
+        moved = render_manifest.moved_pins(self.pins("168a88c" + "0" * 57), self.pins("4fbb8e6a8395" + "0" * 52))
+        self.assertEqual(moved, {"ubuntu": ("24.04@sha256:4fbb8e6a8395", "24.04@sha256:168a88c00000")})
+
+    def test_the_content_table_reads_the_tag_alone(self):
+        versions = {"distribution": {"ubuntu": "24.04.5"}}
+        introduced = {"distribution": {"ubuntu": "runtime"}}
+        rows = render_manifest.content_table({"ubuntu": "24.04@sha256:168a88c00000"}, ["ubuntu"],
+                                             {"ubuntu": "Ubuntu"}, {}, versions, introduced)
+        self.assertEqual(rows[-1], "| Ubuntu | `24.04` | `24.04.5` | `runtime` |")
 
 
 class MovedPins(unittest.TestCase):
@@ -482,12 +512,23 @@ class Versions(unittest.TestCase):
         self.assertEqual(render_manifest.installed_changes(self.COLLECTED, previous),
                          ["| libstdc++6 | `14` | `15` |"])
 
-    def test_a_package_version_new_to_the_record_reads_as_its_own_row(self):
+    def test_a_field_new_to_the_record_on_a_package_both_carry_is_no_change(self):
+        # v1.7 recorded no `-package`: the library did not move, the record grew a column.
         libraries = {name: value for name, value in self.COLLECTED["libraries"].items()
                      if not name.endswith("-package")}
         previous = dict(self.COLLECTED, libraries=libraries)
+        self.assertEqual(render_manifest.installed_changes(self.COLLECTED, previous), [])
+        self.assertEqual(render_manifest.installed_changes(previous, self.COLLECTED), [])
+
+    def test_a_package_new_to_the_record_lists_every_field(self):
+        libraries = {name: value for name, value in self.COLLECTED["libraries"].items()
+                     if not name.startswith("libstdc++6")}
+        previous = dict(self.COLLECTED, libraries=libraries)
         self.assertEqual(render_manifest.installed_changes(self.COLLECTED, previous),
-                         ["| libstdc++6 (package version) | - | `15.2.0-14ubuntu1~24~ppa1` |"])
+                         ["| libstdc++6 | - | `15` |",
+                          "| libstdc++6 (ABI) | - | `GLIBCXX_3.4.34` |",
+                          "| libstdc++6 (C++ ABI) | - | `CXXABI_1.3.16` |",
+                          "| libstdc++6 (package version) | - | `15.2.0-14ubuntu1~24~ppa1` |"])
 
     def test_library_changes_sort_by_package_then_column(self):
         # As keys, `libc6-i386` sorts between `libc6-abi` and `libc6-package`.
@@ -627,6 +668,15 @@ class Content(unittest.TestCase):
         rows = render_manifest.content_table({"gcc-mirror/gcc": "15"}, ["gcc-mirror/gcc"],
                                              self.LABELS, {}, versions, introduced)
         self.assertIn("| gcc-13 | `apt` | `13.4.0` | `build` |", rows)
+
+    def test_a_tool_built_from_a_pin_shares_the_pin_row(self):
+        # include-what-you-use is built from source: its pin is what fixes the version, not apt.
+        versions = {"tools": {"include-what-you-use": "0.26"}}
+        introduced = {"tools": {"include-what-you-use": "static-analysis"}}
+        name = "include-what-you-use/include-what-you-use"
+        rows = render_manifest.content_table({name: "0.26"}, [name], {name: "include-what-you-use"},
+                                             {}, versions, introduced)
+        self.assertEqual(rows[2:], ["| include-what-you-use | `0.26` | `0.26` | `static-analysis` |"])
 
     def test_rows_read_in_build_order(self):
         versions = {"tools": {"lcov": "2.0", "ccache": "4.9.1"}}

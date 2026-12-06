@@ -135,6 +135,7 @@ COLLECTED_BY_PIN = {
     "microsoft/vcpkg": ("tools", "vcpkg"),
     "conan": ("tools", "conan"),
     "doxygen/doxygen": ("tools", "doxygen"),
+    "include-what-you-use/include-what-you-use": ("tools", "include-what-you-use"),
     # build2 is opt-in and off in every published build, so this key is read only where someone
     # turned it on. `bpkg` rather than build2's single-letter `b`, too generic a name for
     # `command -v` to read as an answer about this toolchain.
@@ -187,10 +188,13 @@ def parse(dockerfile, renovate_config):
                 digest = groups.get("currentDigest") or ""
                 # A commit-pinned source (oh-my-zsh) has a branch name in currentValue, which says
                 # nothing about what was installed - the digest is the version there, shortened for
-                # readability. An image digest is the opposite: `24.04` is the useful half, and the
-                # sha256 is noise in a release note.
+                # readability. An image keeps both halves: a digest-only move of a rolling tag is
+                # still a different base image, and `bumps:` records it only if the value carries it.
+                # The content table drops the digest again, through `without_digest`.
                 if re.fullmatch(r"[a-f0-9]{40}", digest):
                     value = digest[:12]
+                elif digest.startswith("sha256:"):
+                    value = f"{value}@{digest[:len('sha256:') + 12]}"
                 if not name or not value:
                     continue
                 found[name] = value
@@ -202,6 +206,11 @@ def parse(dockerfile, renovate_config):
     if snapshot:
         found["UBUNTU_SNAPSHOT"] = snapshot.group(1)
     return found, schemes
+
+
+def without_digest(value):
+    """An image pin as its tag alone: `24.04@sha256:...` reads `24.04` beside the `24.04.5` installed."""
+    return value.partition("@")[0]
 
 
 def render_version(value, versioning):
@@ -543,7 +552,7 @@ def content_table(current, ordered, labels, schemes, versions, introduced):
         group, _, components = pin_components(name, current[name], versions)
         rows.append((stage_cell(group, components, introduced), position,
                      labels.get(name, name),
-                     f"`{render_version(current[name], schemes.get(name))}`",
+                     f"`{render_version(without_digest(current[name]), schemes.get(name))}`",
                      installed_cell(name, current[name], versions, introduced, schemes.get(name))))
 
     for group, name, value in unpinned_rows(current, versions):
@@ -638,12 +647,21 @@ def installed_changes(current, previous):
 
     Flat rather than nested under the group: a collected name already says which one it is in.
     Libraries sort by package rather than by key: `libc6-i386` sorts before `libc6-package`.
+
+    A field one record carries and the other does not, on a component both carry, is left out:
+    that is the collector recording more or less about the same package, not the package moving.
+    `-package`, absent up to v1.7, would otherwise list every library as newly installed.
     """
     rows = []
     for group in schema.VERSION_GROUPS:
         now, before = current.get(group) or {}, previous.get(group) or {}
         # Both sides, because the suffix rule needs the component a field belongs to present.
         known = {**before, **now}
+
+        def recorded_on_one_side(name):
+            component, field = split_key(name, known)
+            return field != "version" and component in now and component in before \
+                and (name in now) != (name in before)
 
         def label(name):
             if group != "libraries":
@@ -655,7 +673,8 @@ def installed_changes(current, previous):
             package, field = split_key(name, known)
             return package, LIBRARY_COLUMNS.index(field)
 
-        moved = moved_pins(now, before)
+        moved = {name: move for name, move in moved_pins(now, before).items()
+                 if not recorded_on_one_side(name)}
         order = sorted(moved, key=by_package) if group == "libraries" else ()
         rows += diff_rows(moved, label, lambda name, value: f"`{value}`", order=order)
     return rows
