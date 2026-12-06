@@ -56,13 +56,13 @@ ARG GCC_VERSIONS=15
 # LLVM/Clang, from apt.llvm.org.
 #   Same shape: major only, released tags only - llvm-project publishes release candidates (llvmorg-23.1.0-rc1) that would otherwise propose a major the apt repo lacks.
 # renovate: datasource=github-releases depName=llvm/llvm-project extractVersion=^llvmorg-(?<version>\d+)\.\d+\.\d+$
-ARG LLVM_VERSIONS=22
+ARG LLVM_VERSIONS=23
 
 # include-what-you-use, built from source by scripts/build/iwyu.sh.
 #   One release builds against one clang major, so this moves with LLVM_VERSIONS above.
 #   A bump of one without the other fails the compile rather than shipping a mismatch.
 # renovate: datasource=github-tags depName=include-what-you-use/include-what-you-use
-ARG IWYU_VERSION=0.26
+ARG IWYU_VERSION=0.27
 
 # CMake, from apt.kitware.com.
 #   cmake.sh resolves this against `apt-cache madison`.
