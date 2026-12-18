@@ -51,7 +51,7 @@ ARG UBUNTU_SNAPSHOT=20261025T000000Z
 #   The `\.\d+\.\d+$` tail keeps this on released tags: gcc-mirror also carries basepoints and
 #   prereleases, and the PPA's newest series is a dated trunk snapshot, not a release.
 # renovate: datasource=github-tags depName=gcc-mirror/gcc extractVersion=^releases/gcc-(?<version>\d+)\.\d+\.\d+$
-ARG GCC_VERSIONS=15
+ARG GCC_VERSIONS=16
 
 # LLVM/Clang, from apt.llvm.org.
 #   Same shape: major only, released tags only - llvm-project publishes release candidates (llvmorg-23.1.0-rc1) that would otherwise propose a major the apt repo lacks.
