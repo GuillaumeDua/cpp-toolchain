@@ -87,6 +87,24 @@ done
 
 The heavy `build` layer is produced once and reused by `static-analysis` / `documentation` / `dev`, so a full local run is cheaper than five independent builds.
 
+## Approving a new Ubuntu release
+
+Every update Renovate finds arrives as a pull request ([Dependency updates](README.md#dependency-updates)), except a new Ubuntu release of the base image (`ubuntu:24.04` to `ubuntu:26.04`).
+Renovate lists that one on the [Dependency Dashboard](https://github.com/GuillaumeDua/cpp-toolchain/issues/16) and opens its pull request only once its box is ticked there.
+
+The compilers and CMake come from third-party apt repositories that publish per Ubuntu codename, and the build gate fails until each serves the new one.
+Tick the box once all three do:
+
+| Repository | Serves for the new codename |
+| ---------- | --------------------------- |
+| [ppa:ubuntu-toolchain-r/test](https://launchpad.net/~ubuntu-toolchain-r/+archive/ubuntu/test) | a release, not a dated trunk snapshot, of every major `GCC_VERSIONS` names |
+| [apt.llvm.org](https://apt.llvm.org) | every major `LLVM_VERSIONS` names |
+| [apt.kitware.com](https://apt.kitware.com) | the version `CMAKE_VERSION` pins |
+
+The pull request Renovate then opens needs one more commit, moving two lookups in [renovate.json](renovate.json) to the new codename:
+the `suite` in the `Kitware/CMake` rule's `registryUrls`, and the `distro_series` in the `toolchain-ppa-gcc` custom datasource's URL.
+Renovate moves neither, and until they move, CMake and GCC updates are looked up for the previous release.
+
 ## The repository's dev container
 
 [.devcontainer/](.devcontainer/) is for working **on** cpp-toolchain, not for consuming it.

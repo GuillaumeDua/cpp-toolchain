@@ -48,13 +48,15 @@ ARG UBUNTU_SNAPSHOT=20261025T000000Z
 
 # GCC, from ppa:ubuntu-toolchain-r/test.
 #   Only major versions exist as packages (g++-15).
-#   The `\.\d+\.\d+$` tail keeps this on released tags: gcc-mirror also carries basepoints and
-#   prereleases, and the PPA's newest series is a dated trunk snapshot, not a release.
-# renovate: datasource=github-tags depName=gcc-mirror/gcc extractVersion=^releases/gcc-(?<version>\d+)\.\d+\.\d+$
-ARG GCC_VERSIONS=16
+#   Renovate reads the PPA's published sources (renovate.json's `toolchain-ppa-gcc` custom datasource) rather than gcc-mirror's release tags:
+#   the PPA can serve a major as a dated trunk snapshot (16-20260315) months after upstream tagged its release,
+#   and the datasource proposes a major only once the PPA serves a release of it.
+#   Its `distro_series` has to move with BASE_IMAGE's Ubuntu release.
+# renovate: datasource=custom.toolchain-ppa-gcc depName=gcc-mirror/gcc
+ARG GCC_VERSIONS=15
 
 # LLVM/Clang, from apt.llvm.org.
-#   Same shape: major only, released tags only - llvm-project publishes release candidates (llvmorg-23.1.0-rc1) that would otherwise propose a major the apt repo lacks.
+#   Major only, released tags only - llvm-project publishes release candidates (llvmorg-23.1.0-rc1) that would otherwise propose a major the apt repo lacks.
 # renovate: datasource=github-releases depName=llvm/llvm-project extractVersion=^llvmorg-(?<version>\d+)\.\d+\.\d+$
 ARG LLVM_VERSIONS=22
 
@@ -88,8 +90,11 @@ ARG CONAN_VERSION=2.35.0
 # renovate: datasource=github-releases depName=doxygen/doxygen versioning=regex:^Release_(?<major>\d+)_(?<minor>\d+)_(?<patch>\d+)$
 ARG DOXYGEN_RELEASE=Release_1_18_0
 
-# What build2.sh downloads is verified against the `sha256` sidecar published beside it rather than a hash pinned here, so a version bump stays a one-line change.
-# renovate: datasource=github-tags depName=build2/build2-toolchain extractVersion=^v(?<version>.+)$
+# build2, from download.build2.org.
+#   Renovate reads the version directories listed there (renovate.json's `build2` custom datasource) rather than GitHub tags:
+#   v0.18.0 was tagged and never published, and no CI build turns OPT_IN_INTEGRATE_BUILD2 on to catch a bump to a version like it.
+#   What build2.sh downloads is verified against the `sha256` sidecar published beside it rather than a hash pinned here, so a version bump stays a one-line change.
+# renovate: datasource=custom.build2 depName=build2/build2-toolchain extractVersion=^(?<version>\d+\.\d+\.\d+)/$
 ARG BUILD2_VERSION=0.18.1
 
 # oh-my-zsh publishes no releases and no tags - a commit is the only stable identifier it has, so it

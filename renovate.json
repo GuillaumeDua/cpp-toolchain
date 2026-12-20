@@ -53,6 +53,19 @@
       "datasourceTemplate": "docker"
     }
   ],
+  "customDatasources": {
+    "build2": {
+      "defaultRegistryUrlTemplate": "https://download.build2.org/",
+      "format": "html"
+    },
+    "toolchain-ppa-gcc": {
+      "defaultRegistryUrlTemplate": "https://api.launchpad.net/1.0/~ubuntu-toolchain-r/+archive/ubuntu/test?ws.op=getPublishedSources&source_name=gcc-&distro_series=https://api.launchpad.net/1.0/ubuntu/noble&status=Published",
+      "format": "json",
+      "transformTemplates": [
+        "{\"releases\": [entries[$match(source_package_name, /^gcc-[0-9]+$/) and $match(source_package_version, /^[0-9]+\\.[0-9]+\\.[0-9]+-/)].{\"version\": $substringAfter(source_package_name, \"gcc-\"), \"releaseTimestamp\": date_published}]}"
+      ]
+    }
+  },
   "packageRules": [
     {
       "matchManagers": ["github-actions"],
@@ -66,11 +79,23 @@
       "separateMajorMinor": false
     },
     {
-      "description": "Looks CMake up in the apt index it is installed from - the Dockerfile comment above CMAKE_VERSION gives the reason. depName stays Kitware/CMake, the key render_manifest.py and the releases/v*.yaml records use, so only the looked-up package changes. sourceUrl restores the changelog link the deb datasource does not provide",
+      "description": "Looks CMake up in the apt index it is installed from - the Dockerfile comment above CMAKE_VERSION gives the reason. depName stays Kitware/CMake, the key render_manifest.py and the releases/v*.yaml records use, so only the looked-up package changes. sourceUrl gives Renovate the changelog link the deb datasource does not provide",
       "matchDepNames": ["Kitware/CMake"],
       "overridePackageName": "cmake",
       "registryUrls": ["https://apt.kitware.com/ubuntu?suite=noble&components=main&binaryArch=amd64"],
       "sourceUrl": "https://github.com/Kitware/CMake"
+    },
+    {
+      "description": "build2 is looked up in the download.build2.org listing it is installed from - the Dockerfile comment above BUILD2_VERSION gives the reason. sourceUrl gives Renovate the changelog link a custom datasource does not provide",
+      "matchDepNames": ["build2/build2-toolchain"],
+      "sourceUrl": "https://github.com/build2/build2-toolchain"
+    },
+    {
+      "description": "A major Ubuntu update waits for approval on the Dependency Dashboard instead of opening a pull request that fails the build gate: HOW_TO_CONTRIBUTE.md, section Approving a new Ubuntu release, gives when to approve it. matchDatasources leaves out the GitHub runner labels, which share the depName",
+      "matchDatasources": ["docker"],
+      "matchDepNames": ["ubuntu"],
+      "matchUpdateTypes": ["major"],
+      "dependencyDashboardApproval": true
     },
     {
       "matchDatasources": ["docker"],
