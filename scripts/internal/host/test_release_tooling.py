@@ -46,6 +46,8 @@ DOCKERFILE = """\
 ARG UBUNTU_SNAPSHOT=20260825T000000Z
 # renovate: datasource=custom.toolchain-ppa-gcc depName=gcc-mirror/gcc
 ARG GCC_VERSIONS=15
+# renovate: datasource=github-releases depName=llvm/llvm-project extractVersion=^llvmorg-(?<version>\\d+)\\.\\d+\\.\\d+$
+ARG LLVM_VERSIONS=22
 # renovate: datasource=github-releases depName=doxygen/doxygen versioning=regex:^Release_(?<major>\\d+)_(?<minor>\\d+)_(?<patch>\\d+)$
 ARG DOXYGEN_RELEASE=Release_1_18_0
 """
@@ -261,6 +263,7 @@ class DiffingGuard(unittest.TestCase):
         out = render("--tag", "v1.4", "--previous-ref", "")
         self.assertIn("| `20260825T000000Z` |", out)
         self.assertIn("| GCC | `15` |", out)
+        self.assertIn("| LLVM | `22` |", out)
         self.assertIn("| Doxygen | `1.18.0` |", out)
 
     def test_an_unreadable_previous_ref_fails_the_record(self):
