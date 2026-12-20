@@ -238,6 +238,8 @@ Rule 2 - What is installed is discovered, not declared</h2>
 <p><b>Origin is asserted only for the majors the build argument names.</b> <br  />
  The distribution's own GCC arrives as a <span class="tt">build-essential</span> dependency, from the Ubuntu archive, and is a legitimate inhabitant of the image - demanding that <em>every</em> installed compiler come from the PPA would fail on it. It still gets compiled and run: it is in the image, so it should work.</p>
 <p>When a build argument is a selector (<span class="tt">&gt;=15</span>, <span class="tt">latest-stable</span>) rather than bare majors, which majors it produced cannot be recomputed, so the check falls back to requiring that at least one installed compiler comes from the expected repository.</p>
+<p><b>A GCC major the build argument names must be a release.</b> <br  />
+ The toolchain PPA can serve a major as a dated trunk snapshot (<span class="tt">16-20260315-1ubuntu1~24~ppa1</span>) months after upstream tagged its release. Renovate proposes only majors the PPA serves as a release, so the check catches a <span class="tt">GCC_VERSIONS</span> set by hand, or looked up for a different Ubuntu release from the image's. The check fails on the <span class="tt">&lt;major&gt;-&lt;yyyymmdd&gt;-</span> form a snapshot gives the installed <span class="tt">g++-N</span> version: a property of that version rather than one written down, so rule 1 holds. Selector builds are not checked, for the reason above.</p>
 <h1 class="doxsection"><a class="anchor" id="where-it-runs"></a>
 Where it runs</h1>
 <p>Four throwaway stages. Nothing published inherits them, so no image gains a layer, and <span class="tt">dev</span> stays the last stage in the file so a bare <span class="tt">docker build .</span> is unchanged.</p>
@@ -342,7 +344,7 @@ The scripts</h1>
 <tr class="markdownTableHead">
 <th class="markdownTableHeadNone">Script in <a href="https://github.com/GuillaumeDua/cpp-toolchain/tree/main/scripts/checks/details"><span class="tt">details/</span></a>  </th><th class="markdownTableHeadNone">Purpose  </th></tr>
 <tr class="markdownTableRowOdd">
-<td class="markdownTableBodyNone"><code>package-origins.sh &lt;build|runtime&gt;</code>  </td><td class="markdownTableBodyNone">every toolchain package comes from the repository that owns it  </td></tr>
+<td class="markdownTableBodyNone"><code>package-origins.sh &lt;build|runtime&gt;</code>  </td><td class="markdownTableBodyNone">every toolchain package comes from the repository that owns it, and every GCC major <span class="tt">GCC_VERSIONS</span> names is a release  </td></tr>
 <tr class="markdownTableRowEven">
 <td class="markdownTableBodyNone"><span class="tt">toolchain-commands.sh</span>  </td><td class="markdownTableBodyNone">every toolchain command still resolves through the alternative its installer registered  </td></tr>
 <tr class="markdownTableRowOdd">
@@ -456,6 +458,8 @@ Proving the gate can fail</h1>
 <td class="markdownTableBodyNone">edit a version in <span class="tt">/validate/stdlib.expected</span>  </td><td class="markdownTableBodyNone">parity alone, before a single binary runs  </td></tr>
 <tr class="markdownTableRowEven">
 <td class="markdownTableBodyNone"><span class="tt">apt-get install -y clang</span> in <span class="tt">static-analysis</span>  </td><td class="markdownTableBodyNone">the command check, naming <span class="tt">/usr/bin/clang</span> and the major it points at  </td></tr>
+<tr class="markdownTableRowOdd">
+<td class="markdownTableBodyNone"><span class="tt">GCC_VERSIONS</span> naming a major the PPA serves only as a snapshot  </td><td class="markdownTableBodyNone">the release check, naming the snapshot version  </td></tr>
 </table>
 <h1 class="doxsection"><a class="anchor" id="what-this-deliberately-does-not-check"></a>
 What this deliberately does not check</h1>

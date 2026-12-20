@@ -230,7 +230,7 @@ document.addEventListener('DOMContentLoaded',() => { initNavTree('install-script
 <div class="fragment"><div class="line">sudo ./cmake.sh --list-available</div>
 <div class="line">sudo ./cmake.sh --versions=&quot;4.4.0&quot;                                  # upstream version, resolved against apt</div>
 <div class="line">sudo ./cmake.sh --versions=&quot;3.29.6-0kitware1ubuntu24.04.1&quot;          # exact apt version, used verbatim</div>
-</div><!-- fragment --><p>An upstream version (<span class="tt">4.4.0</span>) is resolved to the <span class="tt">Kitware</span> apt version that carries it (<span class="tt">4.4.0-0kitware1ubuntu24.04.1</span>), newest first if several qualify. That indirection is what makes <span class="tt">CMake</span> pinnable by automation: the apt version string is distro-specific and published by no upstream datasource, whereas the plain upstream version is exactly what release trackers do publish - so a caller can pin <span class="tt">4.4.0</span> and let a bot follow <span class="tt">Kitware/CMake</span> releases.</p>
+</div><!-- fragment --><p>An upstream version (<span class="tt">4.4.0</span>) is resolved to the <span class="tt">Kitware</span> apt version that carries it (<span class="tt">4.4.0-0kitware1ubuntu24.04.1</span>), newest first if several qualify. A pin therefore stays free of the suffix, which differs per Ubuntu release (<span class="tt">ubuntu24.04</span>) and per Kitware rebuild (<span class="tt">0kitware1</span>, <span class="tt">0kitware2</span>).</p>
 <hr  />
 <h1 class="doxsection"><a class="anchor" id="gccsh"></a>
 <span class="tt">gcc.sh</span></h1>

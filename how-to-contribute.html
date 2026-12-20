@@ -263,6 +263,21 @@ What the build gate checks</h1>
 <div class="line">  docker build --target &quot;$stage&quot; --build-arg BINUTILS_TARGETS=common .</div>
 <div class="line">done</div>
 </div><!-- fragment --><p>The heavy <span class="tt">build</span> layer is produced once and reused by <span class="tt">static-analysis</span> / <span class="tt">documentation</span> / <span class="tt">dev</span>, so a full local run is cheaper than five independent builds.</p>
+<h1 class="doxsection"><a class="anchor" id="approving-a-new-ubuntu-release"></a>
+Approving a new Ubuntu release</h1>
+<p>Every update Renovate finds arrives as a pull request (<a class="el" href="index.html#dependency-updates" title="Dependency updates">Dependency updates</a>), except a new Ubuntu release of the base image (<span class="tt">ubuntu:24.04</span> to <span class="tt">ubuntu:26.04</span>). Renovate lists that one on the <a href="https://github.com/GuillaumeDua/cpp-toolchain/issues/16">Dependency Dashboard</a> and opens its pull request only once its box is ticked there.</p>
+<p>The compilers and CMake come from third-party apt repositories that publish per Ubuntu codename, and the build gate fails until each serves the new one. Tick the box once all three do:</p>
+<table class="markdownTable">
+<tr class="markdownTableHead">
+<th class="markdownTableHeadNone">Repository  </th><th class="markdownTableHeadNone">Serves for the new codename  </th></tr>
+<tr class="markdownTableRowOdd">
+<td class="markdownTableBodyNone"><a href="https://launchpad.net/~ubuntu-toolchain-r/+archive/ubuntu/test">ppa:ubuntu-toolchain-r/test</a>  </td><td class="markdownTableBodyNone">a release, not a dated trunk snapshot, of every major <span class="tt">GCC_VERSIONS</span> names  </td></tr>
+<tr class="markdownTableRowEven">
+<td class="markdownTableBodyNone"><a href="https://apt.llvm.org">apt.llvm.org</a>  </td><td class="markdownTableBodyNone">every major <span class="tt">LLVM_VERSIONS</span> names  </td></tr>
+<tr class="markdownTableRowOdd">
+<td class="markdownTableBodyNone"><a href="https://apt.kitware.com">apt.kitware.com</a>  </td><td class="markdownTableBodyNone">the version <span class="tt">CMAKE_VERSION</span> pins  </td></tr>
+</table>
+<p>The pull request Renovate then opens needs one more commit, moving two lookups in <a href="https://github.com/GuillaumeDua/cpp-toolchain/blob/main/renovate.json">renovate.json</a> to the new codename: the <span class="tt">suite</span> in the <span class="tt">Kitware/CMake</span> rule's <span class="tt">registryUrls</span>, and the <span class="tt">distro_series</span> in the <span class="tt">toolchain-ppa-gcc</span> custom datasource's URL. Renovate moves neither, and until they move, CMake and GCC updates are looked up for the previous release.</p>
 <h1 class="doxsection"><a class="anchor" id="the-repositorys-dev-container"></a>
 The repository's dev container</h1>
 <p><a href="https://github.com/GuillaumeDua/cpp-toolchain/tree/main/.devcontainer">.devcontainer/</a> is for working <b>on</b> cpp-toolchain, not for consuming it. Its <a href="https://github.com/GuillaumeDua/cpp-toolchain/blob/main/.devcontainer/docker-compose.yaml"><span class="tt">docker-compose.yaml</span></a> names no registry: it builds the <span class="tt">dev</span> target from the repo-root <a href="https://github.com/GuillaumeDua/cpp-toolchain/blob/main/Dockerfile">Dockerfile</a> and mounts the checkout at <span class="tt">/workspace</span>, so <b>Reopen in Container</b> gives you a from-source environment with your working tree in it, at the cost of a full local build.</p>
