@@ -65,10 +65,11 @@ ARG LLVM_VERSIONS=22
 ARG IWYU_VERSION=0.26
 
 # CMake, from apt.kitware.com.
-#   cmake.sh resolves this against `apt-cache madison`.
-#   The strict x.y.z tail drops release candidates (v4.4.0-rc3) rather than relying on Renovate's
-#   unstable-filtering default, matching the GCC and LLVM patterns above.
-# renovate: datasource=github-releases depName=Kitware/CMake extractVersion=^v(?<version>\d+\.\d+\.\d+)$
+#   Renovate reads the apt index cmake.sh installs from, so it proposes a version only once Kitware has packaged it.
+#   A GitHub release comes out before that package, and a bump tracked from it fails the build in between.
+#   renovate.json's Kitware/CMake rule names the index, and its suite has to move with BASE_IMAGE's Ubuntu release.
+#   extractVersion keeps the upstream x.y.z of an apt version, which cmake.sh resolves back against `apt-cache madison`.
+# renovate: datasource=deb depName=Kitware/CMake extractVersion=^(?<version>\d+\.\d+\.\d+)-0kitware
 ARG CMAKE_VERSION=4.5.1
 
 # Ninja, from the pre-built binary upstream publishes per platform.

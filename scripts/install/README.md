@@ -41,7 +41,7 @@ sudo ./cmake.sh --versions="3.29.6-0kitware1ubuntu24.04.1"          # exact apt 
 ```
 
 An upstream version (`4.4.0`) is resolved to the `Kitware` apt version that carries it (`4.4.0-0kitware1ubuntu24.04.1`), newest first if several qualify.
-That indirection is what makes `CMake` pinnable by automation: the apt version string is distro-specific and published by no upstream datasource, whereas the plain upstream version is exactly what release trackers do publish - so a caller can pin `4.4.0` and let a bot follow `Kitware/CMake` releases.
+A pin therefore stays free of the suffix, which differs per Ubuntu release (`ubuntu24.04`) and per Kitware rebuild (`0kitware1`, `0kitware2`).
 
 ---
 
