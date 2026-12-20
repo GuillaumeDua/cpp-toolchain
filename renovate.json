@@ -66,6 +66,13 @@
       "separateMajorMinor": false
     },
     {
+      "description": "Looks CMake up in the apt index it is installed from - the Dockerfile comment above CMAKE_VERSION gives the reason. depName stays Kitware/CMake, the key render_manifest.py and the releases/v*.yaml records use, so only the looked-up package changes. sourceUrl restores the changelog link the deb datasource does not provide",
+      "matchDepNames": ["Kitware/CMake"],
+      "overridePackageName": "cmake",
+      "registryUrls": ["https://apt.kitware.com/ubuntu?suite=noble&components=main&binaryArch=amd64"],
+      "sourceUrl": "https://github.com/Kitware/CMake"
+    },
+    {
       "matchDatasources": ["docker"],
       "groupName": "Docker images",
       "addLabels": ["docker"]
