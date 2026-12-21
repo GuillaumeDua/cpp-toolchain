@@ -130,7 +130,7 @@ Wraps the upstream [`apt.llvm.org/llvm.sh`](https://apt.llvm.org/llvm.sh) instal
 The available versions are **per codename**: the suites [apt.llvm.org](https://apt.llvm.org) publishes for the host's codename, development major included, so `latest` resolves to the development major.  
 Old majors are pruned per codename - on `noble`, 16 is not served, while `jammy` still has it.  
 A requested major that is not served is refused before anything is installed, with the majors that are.  
-When the server's directory index cannot be read, the script warns and falls back to every major the upstream installer supports, which may include unserved ones.
+When the server's directory index cannot be read, the script warns and falls back to every major the upstream installer supports, which may include unserved ones; `--format=full` refuses to list then.
 
 The three modes are tiered, and each one selects both the **packages installed** and the **`update-alternatives` registered**:
 
@@ -155,6 +155,10 @@ Every mode that installs a compiler installs them: they are compiler capabilitie
 Boolean values accept `y|yes|1|true` / `n|no|0|false` (case-insensitive).
 
 `update-alternatives` priority is the version number, so the **highest installed version** wins the unversioned `clang`/`clang++` - the same rule `gcc.sh` uses.
+
+**One `lldb` at a time.**  
+Every `lldb-<N>` depends on a `python3-lldb-<N>`, and apt.llvm.org makes those conflict with each other, so installing several majors leaves only the highest one's `lldb`.
+In `--mode=full`, `/usr/bin/lldb` is registered for that major only.
 
 The modes are meant to be **layered**: a first `--mode=minimalistic` run installs and registers only the compilers, and a later `--mode=full` run over the same environment adds `clang-tidy`/`clang-format`/`clangd`/`lldb`/`scan-build` without touching them.
 Useful when a compile-only environment and a full analysis one are built from a common base - which is exactly how the [Dockerfile](../../Dockerfile)'s `build` and `static-analysis` stages relate.

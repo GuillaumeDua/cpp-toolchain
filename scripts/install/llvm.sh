@@ -341,8 +341,9 @@ elif [[ "$arg_versions" =~  ^\>=[0-9]+$ ]]; then
     llvm_versions=$(echo "$all_llvm_versions_available" | awk "\$1 >= ${from_version}")
 elif [[ "$arg_versions" =~  ^[0-9]+( [0-9]+)*$ ]]; then
     log "using user-provided version(s) list: [${arg_versions}]"
-    # One per line, as the selectors resolve them: the install loop reads one major per line.
-    llvm_versions=$(tr ' ' '\n' <<< "${arg_versions}")
+    # One per line and ascending, as the selectors resolve them:
+    #   the install loop reads one major per line, and the last major it installs is the one that keeps its lldb.
+    llvm_versions=$(tr ' ' '\n' <<< "${arg_versions}" | sort -n -u)
 fi
 
 if [ -z "$llvm_versions" ]; then
@@ -365,6 +366,9 @@ fi
 
 ## --- list mod ? ---
 if [[ ${arg_list_available} == 1 ]]; then
+    # The installer's table, which stands in when the served suites cannot be read, lists majors that have no version to report.
+    [ "${arg_format}" = 'majors' ] || [ -n "${llvm_served_versions}" ] \
+        || error "--format=full needs the suites apt.llvm.org serves for [${codename}], which could not be read - use --format=majors"
     print_versions "${arg_format}" "${llvm_versions}" served_clang_version
     exit 0
 fi
@@ -501,11 +505,6 @@ for version in "${llvm_versions_to_install[@]}"; do
         || error "installing [${extra_packages}] failed"
     fi
 
-    # WARNING: apt holds one `lldb` at a time, so installing a second major removes the first,
-    #   and the `lldb` slave registered below then points at a binary the earlier major no longer has.
-    #   `--no-remove` cannot be used to prevent it.
-    update_alternative_priority="${version}"
-
     # Every slave has the same shape, /usr/bin/<name> -> /usr/bin/<name>-<version>,
     # so a mode only names the tools it registers.
     alternatives_slaves=('clang++')
@@ -515,7 +514,11 @@ for version in "${llvm_versions_to_install[@]}"; do
         * )            alternatives_slaves+=('clang-format' 'clang-tidy' 'clangd' 'clang-check'  \
                                              'clang-query' 'clang-apply-replacements'            \
                                              'llvm-cov' 'llvm-profdata' 'sancov'                 \
-                                             'scan-build' 'scan-view' 'llvm-symbolizer' 'lldb') ;;
+                                             'scan-build' 'scan-view' 'llvm-symbolizer')
+                       # lldb-<N> depends on python3-lldb-<N>, and every python3-lldb-<N> conflicts with the others (python3-lldb-x.y),
+                       #   so installing a major removes the lldb of the majors installed before it.
+                       # Only the last major keeps its lldb, and the list is ascending, so that is the highest - the one the unversioned links follow.
+                       [ "${version}" != "${llvm_versions_to_install[-1]}" ] || alternatives_slaves+=('lldb') ;;
     esac
 
     alternatives_arguments=()
@@ -525,14 +528,13 @@ for version in "${llvm_versions_to_install[@]}"; do
     done
 
     update-alternatives --quiet                                                                     \
-        --install /usr/bin/clang clang "/usr/bin/clang-${version}" "${update_alternative_priority}"  \
+        --install /usr/bin/clang clang "/usr/bin/clang-${version}" "${version}"                      \
         "${alternatives_arguments[@]}"                                                              \
     || error "update-alternatives of [${version}] failed"
 
 done
 
 # `update-alternatives --install` accepts a slave whose target does not exist, so a tool renamed or dropped upstream registers as a link the image then ships dangling.
-# Checked once every version is in, not per version: the lldb warning above is a link that only the next major invalidates.
 dangling=''
 for registered in ${registered_alternatives[@]+"${registered_alternatives[@]}"}; do
     slave="${registered%% *}"
