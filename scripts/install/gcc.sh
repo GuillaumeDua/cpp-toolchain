@@ -258,8 +258,9 @@ fi
 # --- list versions ---
 gcc_version_available_regex='^gcc-\K([0-9]{1,2})(?=/)'
 
+# apt translates the `Candidate:` label.
 candidate_gcc_version(){
-    apt-cache policy "gcc-$1" 2>/dev/null | awk '$1 == "Candidate:" { print $2; exit }'
+    LC_ALL=C apt-cache policy "gcc-$1" 2>/dev/null | awk '$1 == "Candidate:" { print $2; exit }'
 }
 
 # --- which versions ---
