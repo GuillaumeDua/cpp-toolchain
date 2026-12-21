@@ -237,8 +237,13 @@ fi
 # Refreshed on every run, not only when the PPA was just added:
 #   re-running for an installed major is how it moves to the build the PPA serves now,
 #   and against a stale index apt would resolve the version already installed.
-run_with_retries "${max_attempts}" "refreshing the apt index" apt-get update -qqy -o Acquire::Retries=${max_attempts} \
-|| error "refreshing the apt index failed"
+# Fatal only when this run added the PPA, which then has no index at all.
+#   apt-get update fails when any one source does, after refreshing every source it could reach,
+#   so an unrelated broken repository must not block a re-run.
+if ! run_with_retries "${max_attempts}" "refreshing the apt index" apt-get update -qqy -o Acquire::Retries=${max_attempts}; then
+    [ "${is_ubuntu_toolchain_r_ppa_added}" = true ] || error "refreshing the apt index failed"
+    warning "refreshing the apt index failed - the sources that failed keep their previous index, so an installed major may not move to its newest build"
+fi
 
 # --- runtime mode ---
 #   Answered here, above the version machinery, because it has no version to resolve:
