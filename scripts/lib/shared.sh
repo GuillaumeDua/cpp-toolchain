@@ -148,8 +148,8 @@ run_with_retries(){
 }
 
 # The majors a --versions selector picks out of the ones actually available, one per line.
-# `latest-stable` resolves as `latest` here. A script whose available list cannot answer it -
-# llvm.sh reading dpkg rather than the upstream index - refuses it before calling.
+# `latest-stable` resolves as `latest` here: a caller narrows the list to releases first (release_majors),
+# or refuses the selector when its list cannot tell - llvm.sh reading dpkg rather than the upstream index.
 select_versions(){
     local selector="$1"
     local versions="$2"
@@ -169,9 +169,76 @@ select_versions(){
                 || error "invalid value for argument version [${selector}]"
             local requested
             for requested in ${selector}; do
-                grep -qx -- "${requested}" <<< "${versions}" && echo "${requested}"
+                if grep -qx -- "${requested}" <<< "${versions}"; then
+                    echo "${requested}"
+                fi
             done ;;
     esac
+}
+
+# A Debian version names a release when its upstream part opens with <major>.<minor>.<patch>.
+# The two compiler repositories spell a pre-release build otherwise:
+#   the toolchain PPA a trunk snapshot as `16-20260315-1ubuntu1~24~ppa1`,
+#   apt.llvm.org its development suite as `1:24~++20261219082410+f11cb31a3155-1~exp1~...`.
+is_release_version(){
+    [[ "${1#*:}" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]
+}
+
+# The version dpkg has installed for a package, or nothing when it is not installed.
+installed_package_version(){
+    dpkg-query --show --showformat='${db:Status-Status} ${Version}\n' "$1" 2>/dev/null \
+      | awk '$1 == "installed" { print $2; exit }'
+}
+
+# release_majors <majors> <version_reader> - those of <majors> whose version is a release, one per line.
+#   <version_reader> is a function that prints the version of the major it is given.
+release_majors(){
+    local major
+    for major in $1; do
+        if is_release_version "$("$2" "${major}")"; then
+            echo "${major}"
+        fi
+    done
+}
+
+# print_versions <majors|full> <majors> <version_reader> - a --list-* answer, in the --format asked for.
+#   majors: <majors> as given.
+#   full:   one `<major> <Debian version> <release|snapshot>` row per major.
+print_versions(){
+    local format="$1" majors="$2" reader="$3"
+    local major version status
+
+    [ -n "${majors}" ] || return 0
+    if [ "${format}" = 'majors' ]; then
+        echo "${majors}"
+        return 0
+    fi
+    for major in ${majors}; do
+        version=$("${reader}" "${major}")
+        # Classifying an empty version would report it as a snapshot.
+        [ -n "${version}" ] || error "no version found for major [${major}]"
+        status='snapshot'
+        is_release_version "${version}" && status='release'
+        echo "${major} ${version} ${status}"
+    done
+}
+
+# Warns, once per GCC source version, about the installed packages built from a GCC source that is not a release.
+#   The runtime libraries (libstdc++6, libgcc-s1, libasan8, their lib32/libx32 builds, ...) are one package
+#   each per system, and the toolchain PPA builds them only from the newest GCC source it carries,
+#   so they can be a trunk snapshot while every compiler installed is a release.
+#   A warning and not a failure: the PPA serves no other build of them, and a newer runtime still runs
+#   what an older g++ compiled.
+warn_on_gcc_snapshots(){
+    local snapshots version
+    snapshots=$(dpkg-query --show --showformat='${db:Status-Status} ${source:Package} ${Version} ${Package}\n' 2>/dev/null \
+      | awk '$1 == "installed" && $2 ~ /^gcc-[0-9]+$/ { print $3, $4 }')
+
+    for version in $(awk '{ print $1 }' <<< "${snapshots}" | sort -u); do
+        is_release_version "${version}" && continue
+        warning "built from a GCC trunk snapshot [${version}], not a release:" \
+                "[$(awk -v version="${version}" '$1 == version { print $2 }' <<< "${snapshots}" | paste -sd' ' -)]"
+    done
 }
 
 # binutils reads the SONAME straight out of the ELF. A runtime image ships none of it, so the name
