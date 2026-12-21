@@ -329,14 +329,11 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     && rm -rf /var/lib/apt/lists/*
 
 # C++ toolchain: GNU/GCC
-#   apt-get update here: gcc.sh only refreshes lists when it has to add the ubuntu-toolchain-r PPA,
-#   which the `runtime` stage already registered, so it relies on a populated apt cache.
 COPY ./scripts/install/gcc.sh ${TOOLCHAIN_TMP_DIR}/scripts/gcc.sh
 WORKDIR ${TOOLCHAIN_TMP_DIR}
 ARG GCC_VERSIONS
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
-    apt-get update -qqy                                                       \
-    && script_path=${TOOLCHAIN_TMP_DIR}/scripts/gcc.sh                        \
+    script_path=${TOOLCHAIN_TMP_DIR}/scripts/gcc.sh                           \
     && echo -e "[C++ toolchain] Installing GCC_VERSIONS=[$GCC_VERSIONS] ..."  \
     && chmod +x ${script_path}                                               \
     && ${script_path} --silent=yes --alias=yes --versions="$GCC_VERSIONS"

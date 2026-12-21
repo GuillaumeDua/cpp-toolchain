@@ -126,7 +126,6 @@ check_toolchain_origin(){
 
 # A GCC_VERSIONS set by hand, or looked up for a different Ubuntu release from the image's,
 #   can name a major the toolchain PPA serves only as a dated trunk snapshot.
-# Debian spells a GCC release `16.1.0-1...` and a snapshot `16-20260315-1...`, so the version tells them apart.
 check_gcc_release(){
     local package="$1"
 
@@ -135,7 +134,7 @@ check_gcc_release(){
 
     local version
     version=$(dpkg-query --show --showformat='${Version}' "${package}")
-    if [[ "${version}" =~ ^[0-9]+-[0-9]{8}- ]]; then
+    if ! is_release_version "${version}"; then
         fail "[${package}] is a trunk snapshot [${version}], not a release - the toolchain PPA serves no release of this major for this Ubuntu release"
         return
     fi
@@ -188,6 +187,7 @@ check_runtime_libraries(){
     check_origin 'libstdc++6' "${origin_toolchain_ppa}"
     check_origin 'libgcc-s1'  "${origin_toolchain_ppa}"
     check_libcxx_runtime
+    warn_on_gcc_snapshots
 }
 
 check_build_toolchains(){

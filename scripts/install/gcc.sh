@@ -13,6 +13,7 @@ arg_versions='latest-stable'
 arg_versions_explicit=0
 arg_list_available=0
 arg_list_installed=0
+arg_format='majors'
 arg_silent=1
 arg_alias=0
 arg_multilib=1
@@ -34,10 +35,14 @@ help(){
         [ -l | --list-available ]: Only list available versions, expanding [versions].              Boolean -> default is [0]
         [ --list-installed ]     : Only list the major versions already installed.                  Boolean -> default is [0]
                                    Filtered by [versions] when given explicitly, otherwise every installed major is listed.
+        [ --format ]             : What --list-available and --list-installed print.               String: majors|full -> default is [majors]
+            - [majors]           : one major per line
+            - [full]             : one '<major> <Debian version> <release|snapshot>' row per major
+                                   The version is the installed one for --list-installed, the one apt would install for --list-available.
         [ -v | --versions ]      : Versions to install.                                             String: all|latest|latest-stable|>=(number)|(space-separated-numbers...) -> default is [latest-stable]
             - [all]              : all versions availables                                              Ex: 'all'
             - [latest]           : only the latest        version available                             Ex: 'latest'
-            - [latest-stable]    : only the latest-stable version available                             Ex: 'latest-stable'
+            - [latest-stable]    : only the latest version the PPA serves as a release, not a trunk snapshot   Ex: 'latest-stable'
             - [>=(number)]       : all versions greater or equal to <number>.                           Ex: '>=42'
             - [numbers...]       : only listed versions.                                                Ex: '13 25 42' (space-separated)
         [ -s | --silent ]        : Run in silent mod.                                               Boolean -> default is [1]
@@ -50,6 +55,9 @@ help(){
             - [full]             : compilers and multilib
         [ -m | --minimalistic]   : Alias for --mode=minimalistic, kept for compatibility.           Boolean -> default is [0]
         [ -h | --help ]          : Display usage/help
+
+    Re-running for an installed major upgrades it to the build the PPA currently serves.
+    A package built from a GCC trunk snapshot is installed with a warning naming it.
 
     For instance, to only install the two latest versions available, use:
         sudo ./${this_script_name} --versions=\"\$(sudo ./${this_script_name} --list-available --versions='all' | tail -2)\"
@@ -77,7 +85,7 @@ source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../lib/shared.sh"
 # --- options management ---
 
 options_short=s:,v:,a:,m,l,h
-options_long=silent:,versions:,alias:,multilib:,minimalistic,mode:,help,list-available,list-installed
+options_long=silent:,versions:,alias:,multilib:,minimalistic,mode:,format:,help,list-available,list-installed
 getopt_result=$(getopt -a -n ${this_script_name} --options ${options_short} --longoptions ${options_long} -- "$@")
 
 eval set -- "$getopt_result"
@@ -109,6 +117,10 @@ do
       ;;
     --mode )
       arg_mode="$2"
+      shift 2
+      ;;
+    --format )
+      arg_format="$2"
       shift 2
       ;;
     -l | --list-available )
@@ -157,6 +169,11 @@ case "${arg_mode}" in
     * ) error "invalid --mode=[${arg_mode}] - expected one of: runtime, minimalistic, full" ;;
 esac
 
+case "${arg_format}" in
+    majors | full ) ;;
+    * ) error "invalid --format=[${arg_format}] - expected one of: majors, full" ;;
+esac
+
 # Only `minimalistic` trims multilib, and only where --multilib is defaulted: an explicit --multilib=yes still wins.
 #   `runtime` installs no compiler at all, so it has no secondary ABI to install one for.
 if [[ "${arg_mode}" == 'minimalistic' ]] && [[ ${arg_multilib_explicit} == 0 ]]; then
@@ -173,15 +190,21 @@ list_installed_gcc_versions(){
     dpkg -l | grep ^ii | awk '{print $2}' | grep -oP "${gcc_version_installed_regex}" | sort -n -u
 }
 
+installed_gcc_version(){
+    installed_package_version "gcc-$1"
+}
+
 # --list-installed reports what is present rather than what could be installed,
 # so an explicit list is intersected with the set rather than passed through.
 if [[ ${arg_list_installed} == 1 ]]; then
     installed_versions=$(list_installed_gcc_versions)
     if [[ ${arg_versions_explicit} == 1 ]]; then
-        select_versions "${arg_versions}" "${installed_versions}"
-    elif [ -n "${installed_versions}" ]; then
-        echo "${installed_versions}"
+        if [ "${arg_versions}" = 'latest-stable' ]; then
+            installed_versions=$(release_majors "${installed_versions}" installed_gcc_version)
+        fi
+        installed_versions=$(select_versions "${arg_versions}" "${installed_versions}")
     fi
+    print_versions "${arg_format}" "${installed_versions}" installed_gcc_version
     exit 0
 fi
 
@@ -207,11 +230,15 @@ if [ "${is_ubuntu_toolchain_r_ppa_added}" = false ]; then
     # Unchecked, a failure here leaves the distro's own gcc as the only candidate,
     # surfacing much later as a requested version that is "not available".
     run_with_retries "${max_attempts}" "adding ppa [${ubuntu_toolchain_r_ppa}]" \
-        add-apt-repository -y "ppa:${ubuntu_toolchain_r_ppa}" \
+        add-apt-repository -y --no-update "ppa:${ubuntu_toolchain_r_ppa}" \
     || error "adding ppa [${ubuntu_toolchain_r_ppa}] failed"
-    run_with_retries "${max_attempts}" "refreshing the apt index" apt-get update -qqy -o Acquire::Retries=${max_attempts} \
-    || error "refreshing the apt index failed"
 fi
+
+# Refreshed on every run, not only when the PPA was just added:
+#   re-running for an installed major is how it moves to the build the PPA serves now,
+#   and against a stale index apt would resolve the version already installed.
+run_with_retries "${max_attempts}" "refreshing the apt index" apt-get update -qqy -o Acquire::Retries=${max_attempts} \
+|| error "refreshing the apt index failed"
 
 # --- runtime mode ---
 #   Answered here, above the version machinery, because it has no version to resolve:
@@ -224,11 +251,16 @@ if [[ "${arg_mode}" == 'runtime' ]]; then
     apt-get install -qq -y --no-install-recommends -o Acquire::Retries=${max_attempts} \
             libstdc++6 libgcc-s1                                                       \
         || error "installation of the runtime libraries failed"
+    warn_on_gcc_snapshots
     exit 0
 fi
 
 # --- list versions ---
 gcc_version_available_regex='^gcc-\K([0-9]{1,2})(?=/)'
+
+candidate_gcc_version(){
+    apt-cache policy "gcc-$1" 2>/dev/null | awk '$1 == "Candidate:" { print $2; exit }'
+}
 
 # --- which versions ---
 # The one `apt` left in this script: apt-get has no `list` subcommand.
@@ -236,8 +268,11 @@ gcc_version_available_regex='^gcc-\K([0-9]{1,2})(?=/)'
 all_gcc_versions_available=$(apt list --all-versions 2>/dev/null | grep -oP "${gcc_version_available_regex}" | sort -n -u)
 if [ "$arg_versions" = 'all' ]; then
     gcc_versions=$all_gcc_versions_available
-elif [ "$arg_versions" = 'latest' ] || [ "$arg_versions" = 'latest-stable' ]; then
+elif [ "$arg_versions" = 'latest' ]; then
     gcc_versions=$(echo ${all_gcc_versions_available} | tr " " "\n" | tail -1)
+elif [ "$arg_versions" = 'latest-stable' ]; then
+    # The PPA's newest major can be a trunk snapshot (16-20260315-...) long after upstream released it.
+    gcc_versions=$(release_majors "${all_gcc_versions_available}" candidate_gcc_version | tail -1)
 elif [[ "$arg_versions" =~  ^\>=[0-9]+$ ]]; then
     from_version=$(echo "${arg_versions}" | grep -oP '^>=\K([0-9])+$')
     log "using user-provided rule: >=[$from_version]"
@@ -247,14 +282,14 @@ elif [[ "$arg_versions" =~  ^\>=[0-9]+$ ]]; then
     gcc_versions=$(echo "$all_gcc_versions_available" | awk "\$1 >= ${from_version}")
 elif [[ "$arg_versions" =~  ^[0-9]+( [0-9]+)*$ ]]; then
     log "using user-provided version(s) list: [${arg_versions}]"
-    gcc_versions="${arg_versions}"
+    # One per line, as the selectors resolve them: the install loop reads one major per line.
+    gcc_versions=$(tr ' ' '\n' <<< "${arg_versions}")
 elif [ ! -z "$arg_versions" ]; then
     error "invalid value for argument version [${arg_versions}]"
 fi
 
-# Fatal here, unlike llvm.sh, which logs and exits 0: this script refreshes the apt lists only when it
-# has to add the ubuntu-toolchain-r PPA, so an empty range means the caller left the lists unpopulated.
-# The Dockerfile's GCC step runs its own apt-get update for that reason; dropping it lands here.
+# Fatal here, unlike llvm.sh, which logs and exits 0: the index was just refreshed,
+# so an empty range means the PPA serves nothing the request selects - `latest-stable` while it serves no release.
 if [ -z "$gcc_versions" ]; then
     error "empty request versions range, nothing to do. Available versions: [$(echo ${all_gcc_versions_available})], requested versions: [${arg_versions}]"
 fi
@@ -264,7 +299,7 @@ fi
 
 ## --- list mod ? ---
 if [[ ${arg_list_available} == 1 ]]; then
-    echo -e "${gcc_versions}"
+    print_versions "${arg_format}" "${gcc_versions}" candidate_gcc_version
     exit 0
 fi
 
@@ -276,9 +311,14 @@ mapfile -t gcc_versions_to_install < <(echo -n "$gcc_versions")
 for version in "${gcc_versions_to_install[@]}"; do
     log "installing ${version} ..."
 
+    previous_version=$(installed_gcc_version "${version}")
     apt-get install -qq -y --no-install-recommends -o Acquire::Retries=${max_attempts} \
             gcc-${version} g++-${version}                                              \
         || error "installation of [${version}] failed"
+    current_version=$(installed_gcc_version "${version}")
+    if [ -n "${previous_version}" ] && [ "${previous_version}" != "${current_version}" ]; then
+        log "gcc-${version} upgraded: [${previous_version}] -> [${current_version}]"
+    fi
     if [[ ${arg_multilib} == 1 ]]; then
         # multilib availability is environmental:
         #   It lags for brand-new toolchain versions, and does not exist on non-amd64 hosts.
@@ -302,6 +342,8 @@ for version in "${gcc_versions_to_install[@]}"; do
         || error "update-alternatives of [${version}] failed"
 
 done
+
+warn_on_gcc_snapshots
 
 # --- summary ---
 gcc_versions=$(list_installed_gcc_versions)

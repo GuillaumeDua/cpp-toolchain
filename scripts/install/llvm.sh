@@ -24,6 +24,7 @@ arg_versions='latest-stable'
 arg_versions_explicit=0
 arg_list_available=0
 arg_list_installed=0
+arg_format='majors'
 arg_silent=1
 arg_alias=0
 arg_mode='full'
@@ -48,6 +49,11 @@ help(){
         [ -l | --list-available ]: Only list available versions, expanding [versions].  Boolean -> default is [0]
         [ --list-installed ]     : Only list the major versions already installed.      Boolean -> default is [0]
                                    Filtered by [versions] when given explicitly, otherwise every installed major is listed.
+        [ --format ]             : What --list-available and --list-installed print.   String: majors|full -> default is [majors]
+            - [majors]           : one major per line
+            - [full]             : one '<major> <Debian version> <release|snapshot>' row per major
+                                   The version is the installed one for --list-installed, the one apt.llvm.org serves for --list-available.
+                                   Only the development suite is a snapshot: a release branch's candidates are listed as release.
         [ -v | --versions ]      : Versions to install.                                 String: all|latest|latest-stable|>=(number)|(space-separated-numbers...) -> default is [latest-stable]
             - [all]              : all versions availables                                  Ex: 'all'
             - [latest]           : only the latest        version available                 Ex: 'latest'
@@ -100,7 +106,7 @@ source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../lib/shared.sh"
 # --- options management ---
 
 options_short=s:,v:,a:,c,l,h
-options_long=silent:,versions:,alias:,mode:,cleanup,help,list-available,list-installed
+options_long=silent:,versions:,alias:,mode:,format:,cleanup,help,list-available,list-installed
 getopt_result=$(getopt -a -n ${this_script_name} --options ${options_short} --longoptions ${options_long} -- "$@")
 
 eval set -- "$getopt_result"
@@ -123,6 +129,10 @@ do
         ;;
     --mode )
         arg_mode="$2"
+        shift 2
+        ;;
+    --format )
+        arg_format="$2"
         shift 2
         ;;
     -c | --cleanup )
@@ -164,6 +174,11 @@ case "${arg_mode}" in
     * ) error "invalid --mode=[${arg_mode}] - expected one of: runtime, minimalistic, coverage, full" ;;
 esac
 
+case "${arg_format}" in
+    majors | full ) ;;
+    * ) error "invalid --format=[${arg_format}] - expected one of: majors, full" ;;
+esac
+
 arg_cleanup=$(to_boolean "${arg_cleanup}")
 
 arg_alias=$(to_boolean "${arg_alias}")
@@ -194,19 +209,22 @@ list_installed_llvm_versions(){
     dpkg -l | grep ^ii | awk '{print $2}' | grep -oP "${llvm_version_installed_regex}" | sort -n -u
 }
 
+installed_clang_version(){
+    installed_package_version "clang-$1"
+}
+
 # --list-installed reports what is present rather than what could be installed,
 # so an explicit list is intersected with the set rather than passed through.
 if [[ ${arg_list_installed} == 1 ]]; then
     installed_versions=$(list_installed_llvm_versions)
     if [[ ${arg_versions_explicit} == 1 ]]; then
-        # dpkg lists what is installed, not what upstream calls stable, so this one selector has
-        # no answer here. gcc.sh reads the same list and resolves it as `latest`.
+        # Upstream names its stable major in the installer (CURRENT_LLVM_STABLE), and dpkg cannot tell it,
+        # so this one selector has no answer here. gcc.sh's means the newest release, which an installed version does tell.
         [ "${arg_versions}" != 'latest-stable' ] \
             || error "--list-installed cannot resolve [latest-stable] without the upstream index - use --versions=latest or --versions=all"
-        select_versions "${arg_versions}" "${installed_versions}"
-    elif [ -n "${installed_versions}" ]; then
-        echo "${installed_versions}"
+        installed_versions=$(select_versions "${arg_versions}" "${installed_versions}")
     fi
+    print_versions "${arg_format}" "${installed_versions}" installed_clang_version
     exit 0
 fi
 
@@ -284,6 +302,18 @@ served_llvm_versions(){
     | sort -n -u
 }
 
+# served_clang_version <major> - the clang-<major> version apt.llvm.org serves for this codename.
+#   Read from the suite's own index: --list-available answers before any repository is registered, so apt has none.
+served_clang_version(){
+    local suffix="-$1"
+
+    [ "$1" != "${llvm_development_version}" ] || suffix=''
+    wget "${wget_options[@]}" -O - \
+        "${apt_llvm_base_url}/${codename}/dists/llvm-toolchain-${codename}${suffix}/main/binary-$(host_architecture)/Packages.gz" 2>/dev/null \
+    | gunzip 2>/dev/null \
+    | awk -v package="clang-$1" '$1 == "Package:" { found = ($2 == package) } found && $1 == "Version:" { print $2; exit }'
+}
+
 # --- which versions ---
 llvm_latest_stable=$(grep -oP '^CURRENT_LLVM_STABLE=\K(\d+)' ${internal_script_path})
 llvm_served_versions=$(served_llvm_versions)
@@ -311,7 +341,8 @@ elif [[ "$arg_versions" =~  ^\>=[0-9]+$ ]]; then
     llvm_versions=$(echo "$all_llvm_versions_available" | awk "\$1 >= ${from_version}")
 elif [[ "$arg_versions" =~  ^[0-9]+( [0-9]+)*$ ]]; then
     log "using user-provided version(s) list: [${arg_versions}]"
-    llvm_versions="${arg_versions}"
+    # One per line, as the selectors resolve them: the install loop reads one major per line.
+    llvm_versions=$(tr ' ' '\n' <<< "${arg_versions}")
 fi
 
 if [ -z "$llvm_versions" ]; then
@@ -334,7 +365,7 @@ fi
 
 ## --- list mod ? ---
 if [[ ${arg_list_available} == 1 ]]; then
-    echo -e "${llvm_versions}"
+    print_versions "${arg_format}" "${llvm_versions}" served_clang_version
     exit 0
 fi
 

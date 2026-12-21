@@ -58,6 +58,7 @@ Installs one or more GCC versions from the `ubuntu-toolchain-r/test` PPA (added 
 | `-v`, `--versions`       | string  | `latest-stable` | `all` \| `latest` \| `latest-stable` \| `>=<number>` \| space-separated version numbers (e.g. `'13 14'`) |
 | `-l`, `--list-available` | boolean | `0`             | Only list the versions that `--versions` resolves to, without installing anything                        |
 | `--list-installed`       | boolean | `0`             | Only list the major versions already installed, filtered by `--versions` when that is given explicitly.  |
+| `--format`               | string  | `majors`        | What the two list modes print: `majors` \| `full` - see [Listing versions](#listing-versions)            |
 | `-s`, `--silent`         | boolean | `1`             | Suppress log output                                                                                      |
 | `-a`, `--alias`          | boolean | `0`             | Append the resulting `gcc_versions` variable to `/etc/bash.bashrc` and `/etc/zsh/zshrc`                  |
 | `--multilib`             | boolean | `1`             | Install `gcc-<N>-multilib` / `g++-<N>-multilib` (secondary ABIs: `-m32`, `-mx32`)                        |
@@ -75,6 +76,16 @@ Installs one or more GCC versions from the `ubuntu-toolchain-r/test` PPA (added 
 It is what the [Dockerfile](../../Dockerfile)'s `runtime` stage installs, and it names the two packages the [validation gate](../../docs/IMAGES_VALIDATION.md) expects from this PPA - so that expectation is written down once rather than in both places.
 
 Boolean values accept `y|yes|1|true` / `n|no|0|false` (case-insensitive).
+
+**`latest-stable` is the newest major the PPA serves as a release.**  
+The PPA can serve a major as a dated trunk snapshot (`16-20260315-1ubuntu1~24~ppa1`, which reports itself as `16.0.1 (experimental)`) long after upstream released it; `latest` picks that one, `latest-stable` skips it.
+
+**Re-running upgrades.**  
+Every run refreshes the apt index, so naming a major that is already installed moves it to the build the PPA serves now, `16.1` to `16.2` for instance.
+
+**Snapshots are installed with a warning**, which names every package built from one.  
+That includes the runtime libraries - `libstdc++6`, `libgcc-s1`, `libasan8`, their `lib32` / `libx32` builds - which are one package each per system and come from the newest GCC the PPA carries, whichever majors are installed.
+A snapshot runtime still runs what an older `g++` compiled, but it is unreleased code.
 
 **Multilib is best-effort by default**: the packages lag for brand-new GCC versions and do not exist on non-`amd64` hosts, so an unavailable one is skipped with a warning.  
 An *explicit* `--multilib=yes` is honored strictly and fails hard instead - the default resolution is resilient, an explicit request is not silently ignored.
@@ -109,6 +120,7 @@ Wraps the upstream [`apt.llvm.org/llvm.sh`](https://apt.llvm.org/llvm.sh) instal
 | `-v`, `--versions`       | string  | `latest-stable` | `all` \| `latest` \| `latest-stable` \| `>=<number>` \| space-separated version numbers (e.g. `'17 18'`) |
 | `-l`, `--list-available` | boolean | `0`             | Only list the versions that `--versions` resolves to, without installing anything                        |
 | `--list-installed`       | boolean | `0`             | Only list the major versions already installed, filtered by `--versions` when that is given explicitly   |
+| `--format`               | string  | `majors`        | What the two list modes print: `majors` \| `full` - see [Listing versions](#listing-versions)            |
 | `-s`, `--silent`         | boolean | `1`             | Suppress log output                                                                                      |
 | `-a`, `--alias`          | boolean | `0`             | Append the resulting `llvm_versions` variable to `/etc/bash.bashrc` and `/etc/zsh/zshrc`                 |
 | `--mode`                 | string  | `full`          | How much of the toolchain to install: `runtime` \| `minimalistic` \| `coverage` \| `full` - see below    |
@@ -155,6 +167,24 @@ Example: install the two latest available versions:
 ```bash
 sudo ./llvm.sh --versions="$(sudo ./llvm.sh --list-available --versions='all' | tail -2)"
 ```
+
+---
+
+## Listing versions
+
+`gcc.sh` and `llvm.sh` answer `--list-available` and `--list-installed` with one major per line, the form `--versions` takes back.
+`--format=full` prints one row per major instead: the Debian version, and whether it is a release or a pre-release build.
+
+```console
+$ sudo ./gcc.sh --list-available --versions=all --format=full
+14 14.3.0-12ubuntu1~24~ppa1 release
+15 15.2.0-14ubuntu1~24~ppa1 release
+16 16-20260315-1ubuntu1~24~ppa1 snapshot
+```
+
+The version is the installed one for `--list-installed`, and for `--list-available` the one that would be installed: apt's candidate for `gcc.sh`, the suite's own index for `llvm.sh`.
+A version is a `release` when its upstream part opens with `<major>.<minor>.<patch>`, which a PPA trunk snapshot (`16-20260315-...`) and the apt.llvm.org development suite (`1:24~++20261219...`) do not.
+For LLVM that is the whole test: apt.llvm.org serves dated builds of each release branch (`1:23.1.8~++20261215...`), so a build made before the branch's final tag - a release candidate - is listed as `release` too.
 
 ---
 
