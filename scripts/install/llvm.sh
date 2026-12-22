@@ -32,6 +32,7 @@ arg_cleanup=0
 
 internal_script_path='impl.sh'
 gpg_key_path='llvm-snapshot.gpg.key'
+suite_index_path='llvm-suite-index.gz'
 gpg_key_installed_path='/etc/apt/trusted.gpg.d/llvm-snapshot.gpg'
 
 # How many times a network-facing step is attempted
@@ -77,7 +78,7 @@ help(){
     exit 0
 }
 clean(){
-    rm -f "${internal_script_path}" "${gpg_key_path}"
+    rm -f "${internal_script_path}" "${gpg_key_path}" "${suite_index_path}"
 }
 # Every exit path, including the ones that bypass the explicit call below.
 trap clean EXIT
@@ -304,13 +305,17 @@ served_llvm_versions(){
 
 # served_clang_version <major> - the clang-<major> version apt.llvm.org serves for this codename.
 #   Read from the suite's own index: --list-available answers before any repository is registered, so apt has none.
+#   Retried, unlike served_llvm_versions: nothing stands in for a version this fails to read.
 served_clang_version(){
     local suffix="-$1"
+    local url
 
     [ "$1" != "${llvm_development_version}" ] || suffix=''
-    wget "${wget_options[@]}" -O - \
-        "${apt_llvm_base_url}/${codename}/dists/llvm-toolchain-${codename}${suffix}/main/binary-$(host_architecture)/Packages.gz" 2>/dev/null \
-    | gunzip 2>/dev/null \
+    url="${apt_llvm_base_url}/${codename}/dists/llvm-toolchain-${codename}${suffix}/main/binary-$(host_architecture)/Packages.gz"
+    run_with_retries "${max_attempts}" "fetching [${url}]" \
+        wget "${wget_options[@]}" -O "${suite_index_path}" "${url}" \
+    || error "fetching [${url}] failed"
+    gunzip -c "${suite_index_path}" 2>/dev/null \
     | awk -v package="clang-$1" '$1 == "Package:" { found = ($2 == package) } found && $1 == "Version:" { print $2; exit }'
 }
 

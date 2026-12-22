@@ -155,7 +155,9 @@ Every mode that installs a compiler installs them: they are compiler capabilitie
 
 Boolean values accept `y|yes|1|true` / `n|no|0|false` (case-insensitive).
 
-`update-alternatives` priority is the version number, so the **highest installed version** wins the unversioned `clang`/`clang++` - the same rule `gcc.sh` uses.
+`update-alternatives` priority is the version number, so the **highest major the run installs** wins the unversioned `clang`/`clang++`.  
+Each run first clears the LLVM alternatives: a major installed by an earlier run stays callable as `clang-<N>`, but `update-alternatives --config clang` no longer offers it.  
+`gcc.sh` keeps every major it ever registered, so there the highest of all of them wins, whichever run installed it.
 
 **One `lldb` at a time.**  
 Every `lldb-<N>` depends on a `python3-lldb-<N>`, and apt.llvm.org makes those conflict with each other, so installing several majors leaves only the highest one's `lldb`.
