@@ -102,7 +102,7 @@ do
       shift 2
       ;;
     -v | --versions )
-      arg_versions=$(echo $2 | tr -d '\n' | tr '\n' ' ')
+      arg_versions=$(printf '%s' "$2" | tr -s '[:space:]' ' ' | sed 's/^ //; s/ $//')
       arg_versions_explicit=1
       shift 2
       ;;
@@ -237,13 +237,22 @@ fi
 # Refreshed on every run, not only when the PPA was just added:
 #   re-running for an installed major is how it moves to the build the PPA serves now,
 #   and against a stale index apt would resolve the version already installed.
-# A failure is fatal only when it leaves apt with no index for the PPA:
-#   apt-get update fails when any one source does, after refreshing every source it could reach,
-#   so an unrelated broken repository must not block a re-run,
-#   while a PPA registered but never fetched - just added, or its lists wiped as an image stage does - would leave the Ubuntu archive's gcc as the only candidates.
-if ! run_with_retries "${max_attempts}" "refreshing the apt index" apt-get update -qqy -o Acquire::Retries=${max_attempts}; then
-    LC_ALL=C apt-cache policy 2>/dev/null | grep -qF "${ubuntu_toolchain_r_ppa}" \
-        || error "refreshing the apt index failed, and apt holds no index for [${ubuntu_toolchain_r_ppa}]"
+# A failed refresh is a warning: apt-get update fails when any one source does, after refreshing every source it could reach,
+#   so an unrelated broken repository must not block a re-run.
+# APT::Update::Error-Mode=any, the setting behind --error-on=any, makes a transient error (a timeout, a 5xx) fail the refresh:
+#   by default apt-get update only prints a W: line and exits 0, so a stale index would pass for a fresh one.
+#   Passed as a key rather than the flag: apt before 2.1.16 - focal has 2.0 - ignores an unknown key and rejects an unknown flag,
+#   and on such apt a transient error still passes as a refresh.
+# No index for the PPA is fatal, and retried as a failed refresh:
+#   a PPA registered but never fetched - just added, or its lists wiped as an image stage does - leaves the Ubuntu archive's gcc as the only candidates.
+has_ppa_index(){
+    LC_ALL=C apt-cache policy 2>/dev/null | grep -qF "${ubuntu_toolchain_r_ppa}"
+}
+refresh_apt_index(){
+    apt-get update -qqy -o Acquire::Retries=${max_attempts} -o APT::Update::Error-Mode=any && has_ppa_index
+}
+if ! run_with_retries "${max_attempts}" "refreshing the apt index" refresh_apt_index; then
+    has_ppa_index || error "apt holds no index for [${ubuntu_toolchain_r_ppa}] after refreshing the apt index"
     warning "refreshing the apt index failed - the sources that failed keep their previous index, so an installed major may not move to its newest build"
 fi
 

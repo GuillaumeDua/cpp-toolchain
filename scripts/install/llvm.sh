@@ -124,7 +124,7 @@ do
         shift 2
         ;;
     -v | --versions )
-        arg_versions=$(echo $2 | tr -d '\n' | tr '\n' ' ')
+        arg_versions=$(printf '%s' "$2" | tr -s '[:space:]' ' ' | sed 's/^ //; s/ $//')
         arg_versions_explicit=1
         shift 2
         ;;
@@ -239,9 +239,10 @@ fi
 
 # --- fetch llvm.sh ---
 
-for temporary in "${internal_script_path}" "${gpg_key_path}"; do
+for temporary in "${internal_script_path}" "${gpg_key_path}" "${suite_index_path}"; do
     if [ -f "${temporary}" ]; then
         echo -e "temporary file [${temporary}] already exists" >&2 # not using error to avoid deleting the file
+        trap - EXIT
         exit 1
     fi
 done
