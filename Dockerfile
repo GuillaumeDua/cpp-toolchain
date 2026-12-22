@@ -329,11 +329,15 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     && rm -rf /var/lib/apt/lists/*
 
 # C++ toolchain: GNU/GCC
+#   The apt-get update below fails the build when any source fails to refresh; gcc.sh's own refresh does not.
+#   gcc.sh only needs its PPA to have an index, and the lists were wiped above,
+#   so a failed Ubuntu archive would leave no index for libc6-dev-i386, and gcc-<N>-multilib would be skipped with a warning.
 COPY ./scripts/install/gcc.sh ${TOOLCHAIN_TMP_DIR}/scripts/gcc.sh
 WORKDIR ${TOOLCHAIN_TMP_DIR}
 ARG GCC_VERSIONS
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
-    script_path=${TOOLCHAIN_TMP_DIR}/scripts/gcc.sh                           \
+    apt-get update -qqy                                                       \
+    && script_path=${TOOLCHAIN_TMP_DIR}/scripts/gcc.sh                        \
     && echo -e "[C++ toolchain] Installing GCC_VERSIONS=[$GCC_VERSIONS] ..."  \
     && chmod +x ${script_path}                                               \
     && ${script_path} --silent=yes --alias=yes --versions="$GCC_VERSIONS"
