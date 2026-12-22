@@ -237,11 +237,13 @@ fi
 # Refreshed on every run, not only when the PPA was just added:
 #   re-running for an installed major is how it moves to the build the PPA serves now,
 #   and against a stale index apt would resolve the version already installed.
-# Fatal only when this run added the PPA, which then has no index at all.
+# A failure is fatal only when it leaves apt with no index for the PPA:
 #   apt-get update fails when any one source does, after refreshing every source it could reach,
-#   so an unrelated broken repository must not block a re-run.
+#   so an unrelated broken repository must not block a re-run,
+#   while a PPA registered but never fetched - just added, or its lists wiped as an image stage does - would leave the Ubuntu archive's gcc as the only candidates.
 if ! run_with_retries "${max_attempts}" "refreshing the apt index" apt-get update -qqy -o Acquire::Retries=${max_attempts}; then
-    [ "${is_ubuntu_toolchain_r_ppa_added}" = true ] || error "refreshing the apt index failed"
+    LC_ALL=C apt-cache policy 2>/dev/null | grep -qF "${ubuntu_toolchain_r_ppa}" \
+        || error "refreshing the apt index failed, and apt holds no index for [${ubuntu_toolchain_r_ppa}]"
     warning "refreshing the apt index failed - the sources that failed keep their previous index, so an installed major may not move to its newest build"
 fi
 
@@ -294,7 +296,7 @@ elif [ ! -z "$arg_versions" ]; then
     error "invalid value for argument version [${arg_versions}]"
 fi
 
-# Fatal here, unlike llvm.sh, which logs and exits 0: the index was just refreshed,
+# Fatal here, unlike llvm.sh, which logs and exits 0: apt holds an index for the PPA, checked above,
 # so an empty range means the PPA serves nothing the request selects - `latest-stable` while it serves no release.
 if [ -z "$gcc_versions" ]; then
     error "empty request versions range, nothing to do. Available versions: [$(echo ${all_gcc_versions_available})], requested versions: [${arg_versions}]"
