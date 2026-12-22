@@ -81,7 +81,8 @@ Boolean values accept `y|yes|1|true` / `n|no|0|false` (case-insensitive).
 The PPA can serve a major as a dated trunk snapshot (`16-20260315-1ubuntu1~24~ppa1`, which reports itself as `16.0.1 (experimental)`) long after upstream released it; `latest` picks that one, `latest-stable` skips it.
 
 **Re-running upgrades.**  
-Every run refreshes the apt index, so naming a major that is already installed moves it to the build the PPA serves now, `16.1` to `16.2` for instance.
+Every run refreshes the apt index, so naming a major that is already installed moves it to the build the PPA serves now, `16.1` to `16.2` for instance.  
+A refresh that fails, for this PPA or any other source, is a warning while apt still holds an index for the PPA, and an error when it holds none.
 
 **Snapshots are installed with a warning**, which names every package built from one.  
 That includes the runtime libraries - `libstdc++6`, `libgcc-s1`, `libasan8`, their `lib32` / `libx32` builds - which are one package each per system and come from the newest GCC the PPA carries, whichever majors are installed.

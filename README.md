@@ -201,6 +201,7 @@ That has two consequences worth knowing:
 >
 > Two builds of the same commit install the same distro package set, frozen by the archive snapshot, and the same exactly-pinned tools.  
 > They do **not** produce the same image: GCC and Clang pin a major, so each build takes whatever patch level the PPA and `apt.llvm.org` serve that day.  
+> GCC's runtime libraries (`libstdc++6`, `libgcc-s1`, ...) follow no pin at all: the PPA builds them from the newest GCC it carries, which can be a trunk snapshot of a later major - see [Images validation](docs/IMAGES_VALIDATION.md).  
 > Rebuilding a *years-old* tag is weaker still: those repositories keep no superseded versions.  
 > The published image is the durable artifact, not the ability to recreate it.
 
