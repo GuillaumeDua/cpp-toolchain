@@ -246,16 +246,18 @@ document.addEventListener('DOMContentLoaded',() => { initNavTree('install-script
 <tr class="markdownTableRowOdd">
 <td class="markdownTableBodyNone"><span class="tt">--list-installed</span>  </td><td class="markdownTableBodyNone">boolean  </td><td class="markdownTableBodyNone"><span class="tt">0</span>  </td><td class="markdownTableBodyNone">Only list the major versions already installed, filtered by <span class="tt">--versions</span> when that is given explicitly.  </td></tr>
 <tr class="markdownTableRowEven">
+<td class="markdownTableBodyNone"><span class="tt">--format</span>  </td><td class="markdownTableBodyNone">string  </td><td class="markdownTableBodyNone"><span class="tt">majors</span>  </td><td class="markdownTableBodyNone">What the two list modes print: <span class="tt">majors</span> | <span class="tt">full</span> - see <a class="el" href="#listing-versions" title="Listing versions">Listing versions</a>  </td></tr>
+<tr class="markdownTableRowOdd">
 <td class="markdownTableBodyNone"><span class="tt">-s</span>, <span class="tt">--silent</span>  </td><td class="markdownTableBodyNone">boolean  </td><td class="markdownTableBodyNone"><span class="tt">1</span>  </td><td class="markdownTableBodyNone">Suppress log output  </td></tr>
-<tr class="markdownTableRowOdd">
+<tr class="markdownTableRowEven">
 <td class="markdownTableBodyNone"><span class="tt">-a</span>, <span class="tt">--alias</span>  </td><td class="markdownTableBodyNone">boolean  </td><td class="markdownTableBodyNone"><span class="tt">0</span>  </td><td class="markdownTableBodyNone">Append the resulting <span class="tt">gcc_versions</span> variable to <span class="tt">/etc/bash.bashrc</span> and <span class="tt">/etc/zsh/zshrc</span>  </td></tr>
-<tr class="markdownTableRowEven">
+<tr class="markdownTableRowOdd">
 <td class="markdownTableBodyNone"><span class="tt">--multilib</span>  </td><td class="markdownTableBodyNone">boolean  </td><td class="markdownTableBodyNone"><span class="tt">1</span>  </td><td class="markdownTableBodyNone">Install <span class="tt">gcc-&lt;N&gt;-multilib</span> / <span class="tt">g++-&lt;N&gt;-multilib</span> (secondary ABIs: <span class="tt">-m32</span>, <span class="tt">-mx32</span>)  </td></tr>
-<tr class="markdownTableRowOdd">
-<td class="markdownTableBodyNone"><span class="tt">--mode</span>  </td><td class="markdownTableBodyNone">string  </td><td class="markdownTableBodyNone"><span class="tt">full</span>  </td><td class="markdownTableBodyNone">How much of the toolchain to install: <span class="tt">runtime</span> | <span class="tt">minimalistic</span> | <span class="tt">full</span> - see below  </td></tr>
 <tr class="markdownTableRowEven">
-<td class="markdownTableBodyNone"><span class="tt">-m</span>, <span class="tt">--minimalistic</span>  </td><td class="markdownTableBodyNone">boolean  </td><td class="markdownTableBodyNone"><span class="tt">0</span>  </td><td class="markdownTableBodyNone">Alias for <span class="tt">--mode=minimalistic</span>, kept for compatibility  </td></tr>
+<td class="markdownTableBodyNone"><span class="tt">--mode</span>  </td><td class="markdownTableBodyNone">string  </td><td class="markdownTableBodyNone"><span class="tt">full</span>  </td><td class="markdownTableBodyNone">How much of the toolchain to install: <span class="tt">runtime</span> | <span class="tt">minimalistic</span> | <span class="tt">full</span> - see below  </td></tr>
 <tr class="markdownTableRowOdd">
+<td class="markdownTableBodyNone"><span class="tt">-m</span>, <span class="tt">--minimalistic</span>  </td><td class="markdownTableBodyNone">boolean  </td><td class="markdownTableBodyNone"><span class="tt">0</span>  </td><td class="markdownTableBodyNone">Alias for <span class="tt">--mode=minimalistic</span>, kept for compatibility  </td></tr>
+<tr class="markdownTableRowEven">
 <td class="markdownTableBodyNone"><span class="tt">-h</span>, <span class="tt">--help</span>  </td><td class="markdownTableBodyNone">-  </td><td class="markdownTableBodyNone">-  </td><td class="markdownTableBodyNone">Display usage  </td></tr>
 </table>
 <table class="markdownTable">
@@ -270,6 +272,13 @@ document.addEventListener('DOMContentLoaded',() => { initNavTree('install-script
 </table>
 <p><span class="tt">runtime</span> takes no <span class="tt">--versions</span>: <span class="tt">libstdc++6</span> and <span class="tt">libgcc-s1</span> carry no major in their name, one install serves every compiler, and there is nothing for a version selector to choose between. It is what the <a href="https://github.com/GuillaumeDua/cpp-toolchain/blob/main/Dockerfile">Dockerfile</a>'s <span class="tt">runtime</span> stage installs, and it names the two packages the <a class="el" href="images-validation.html#md_docs_2IMAGES__VALIDATION" title="docs/IMAGES_VALIDATION.md">validation gate</a> expects from this PPA - so that expectation is written down once rather than in both places.</p>
 <p>Boolean values accept <span class="tt">y|yes|1|true</span> / <span class="tt">n|no|0|false</span> (case-insensitive).</p>
+<p><b><span class="tt">latest-stable</span> is the newest major the PPA serves as a release.</b> <br  />
+ The PPA can serve a major as a dated trunk snapshot (<span class="tt">16-20260315-1ubuntu1~24~ppa1</span>, which reports itself as <span class="tt">16.0.1 (experimental)</span>) long after upstream released it; <span class="tt">latest</span> picks that one, <span class="tt">latest-stable</span> skips it.</p>
+<p><b>Re-running upgrades.</b> <br  />
+ Every run refreshes the apt index, so naming a major that is already installed moves it to the build the PPA serves now, <span class="tt">16.1</span> to <span class="tt">16.2</span> for instance. <br  />
+ A refresh that fails, for this PPA or any other source, is a warning; apt holding no index for the PPA after the refresh is an error, whatever the refresh returned.</p>
+<p><b>Snapshots are installed with a warning</b>, which names every package built from one. <br  />
+ That includes the runtime libraries - <span class="tt">libstdc++6</span>, <span class="tt">libgcc-s1</span>, <span class="tt">libasan8</span>, their <span class="tt">lib32</span> / <span class="tt">libx32</span> builds - which are one package each per system and come from the newest GCC the PPA carries, whichever majors are installed. A snapshot runtime still runs what an older <span class="tt">g++</span> compiled, but it is unreleased code.</p>
 <p><b>Multilib is best-effort by default</b>: the packages lag for brand-new GCC versions and do not exist on non-<span class="tt">amd64</span> hosts, so an unavailable one is skipped with a warning. <br  />
  An <em>explicit</em> <span class="tt">--multilib=yes</span> is honored strictly and fails hard instead - the default resolution is resilient, an explicit request is not silently ignored.</p>
 <p><b>Example</b>: install the two latest available versions:</p>
@@ -299,20 +308,22 @@ document.addEventListener('DOMContentLoaded',() => { initNavTree('install-script
 <tr class="markdownTableRowOdd">
 <td class="markdownTableBodyNone"><span class="tt">--list-installed</span>  </td><td class="markdownTableBodyNone">boolean  </td><td class="markdownTableBodyNone"><span class="tt">0</span>  </td><td class="markdownTableBodyNone">Only list the major versions already installed, filtered by <span class="tt">--versions</span> when that is given explicitly  </td></tr>
 <tr class="markdownTableRowEven">
+<td class="markdownTableBodyNone"><span class="tt">--format</span>  </td><td class="markdownTableBodyNone">string  </td><td class="markdownTableBodyNone"><span class="tt">majors</span>  </td><td class="markdownTableBodyNone">What the two list modes print: <span class="tt">majors</span> | <span class="tt">full</span> - see <a class="el" href="#listing-versions" title="Listing versions">Listing versions</a>  </td></tr>
+<tr class="markdownTableRowOdd">
 <td class="markdownTableBodyNone"><span class="tt">-s</span>, <span class="tt">--silent</span>  </td><td class="markdownTableBodyNone">boolean  </td><td class="markdownTableBodyNone"><span class="tt">1</span>  </td><td class="markdownTableBodyNone">Suppress log output  </td></tr>
-<tr class="markdownTableRowOdd">
+<tr class="markdownTableRowEven">
 <td class="markdownTableBodyNone"><span class="tt">-a</span>, <span class="tt">--alias</span>  </td><td class="markdownTableBodyNone">boolean  </td><td class="markdownTableBodyNone"><span class="tt">0</span>  </td><td class="markdownTableBodyNone">Append the resulting <span class="tt">llvm_versions</span> variable to <span class="tt">/etc/bash.bashrc</span> and <span class="tt">/etc/zsh/zshrc</span>  </td></tr>
-<tr class="markdownTableRowEven">
-<td class="markdownTableBodyNone"><span class="tt">--mode</span>  </td><td class="markdownTableBodyNone">string  </td><td class="markdownTableBodyNone"><span class="tt">full</span>  </td><td class="markdownTableBodyNone">How much of the toolchain to install: <span class="tt">runtime</span> | <span class="tt">minimalistic</span> | <span class="tt">coverage</span> | <span class="tt">full</span> - see below  </td></tr>
 <tr class="markdownTableRowOdd">
-<td class="markdownTableBodyNone"><span class="tt">-c</span>, <span class="tt">--cleanup</span>  </td><td class="markdownTableBodyNone">boolean  </td><td class="markdownTableBodyNone"><span class="tt">0</span>  </td><td class="markdownTableBodyNone">Purge any pre-existing <span class="tt">llvm-*</span>/<span class="tt">lldb-*</span>/<span class="tt">clang-*</span>/<span class="tt">python3-lldb-*</span> packages before installing  </td></tr>
+<td class="markdownTableBodyNone"><span class="tt">--mode</span>  </td><td class="markdownTableBodyNone">string  </td><td class="markdownTableBodyNone"><span class="tt">full</span>  </td><td class="markdownTableBodyNone">How much of the toolchain to install: <span class="tt">runtime</span> | <span class="tt">minimalistic</span> | <span class="tt">coverage</span> | <span class="tt">full</span> - see below  </td></tr>
 <tr class="markdownTableRowEven">
+<td class="markdownTableBodyNone"><span class="tt">-c</span>, <span class="tt">--cleanup</span>  </td><td class="markdownTableBodyNone">boolean  </td><td class="markdownTableBodyNone"><span class="tt">0</span>  </td><td class="markdownTableBodyNone">Purge any pre-existing <span class="tt">llvm-*</span>/<span class="tt">lldb-*</span>/<span class="tt">clang-*</span>/<span class="tt">python3-lldb-*</span> packages before installing  </td></tr>
+<tr class="markdownTableRowOdd">
 <td class="markdownTableBodyNone"><span class="tt">-h</span>, <span class="tt">--help</span>  </td><td class="markdownTableBodyNone">-  </td><td class="markdownTableBodyNone">-  </td><td class="markdownTableBodyNone">Display usage  </td></tr>
 </table>
 <p>The available versions are <b>per codename</b>: the suites <a href="https://apt.llvm.org">apt.llvm.org</a> publishes for the host's codename, development major included, so <span class="tt">latest</span> resolves to the development major. <br  />
  Old majors are pruned per codename - on <span class="tt">noble</span>, 16 is not served, while <span class="tt">jammy</span> still has it. <br  />
  A requested major that is not served is refused before anything is installed, with the majors that are. <br  />
- When the server's directory index cannot be read, the script warns and falls back to every major the upstream installer supports, which may include unserved ones.</p>
+ When the server's directory index cannot be read, the script warns and falls back to every major the upstream installer supports, which may include unserved ones; <span class="tt">--format=full</span> refuses to list then.</p>
 <p>The three modes are tiered, and each one selects both the <b>packages installed</b> and the <b><span class="tt">update-alternatives</span> registered</b>:</p>
 <table class="markdownTable">
 <tr class="markdownTableHead">
@@ -334,13 +345,26 @@ document.addEventListener('DOMContentLoaded',() => { initNavTree('install-script
  <span class="tt">libunwind</span> is deliberately absent, since <span class="tt">apt.llvm.org</span> builds <span class="tt">libc++abi</span> against <span class="tt">libgcc_s</span>, which every Debian-derived image already has.</p>
 <p>The <em>compiler runtimes</em> are the libc++ stack (<span class="tt">libc++-&lt;N&gt;-dev</span>, <span class="tt">libc++abi-&lt;N&gt;-dev</span>, <span class="tt">libunwind-&lt;N&gt;-dev</span>), OpenMP (<span class="tt">libomp-&lt;N&gt;-dev</span>) and, from LLVM 15, the sanitizer and Polly runtimes (<span class="tt">libclang-rt-&lt;N&gt;-dev</span>, <span class="tt">libpolly-&lt;N&gt;-dev</span>). Every mode that installs a compiler installs them: they are compiler capabilities - <span class="tt">-stdlib=libc++</span>, <span class="tt">-fopenmp</span>, <span class="tt">-fsanitize=...</span> - rather than tools, so a <span class="tt">minimalistic</span> install still compiles everything a <span class="tt">full</span> one does.</p>
 <p>Boolean values accept <span class="tt">y|yes|1|true</span> / <span class="tt">n|no|0|false</span> (case-insensitive).</p>
-<p><span class="tt">update-alternatives</span> priority is the version number, so the <b>highest installed version</b> wins the unversioned <span class="tt">clang</span>/<span class="tt">clang++</span> - the same rule <span class="tt">gcc.sh</span> uses.</p>
+<p><span class="tt">update-alternatives</span> priority is the version number, so the <b>highest major the run installs</b> wins the unversioned <span class="tt">clang</span>/<span class="tt">clang++</span>. <br  />
+ Each run first clears the LLVM alternatives: a major installed by an earlier run stays callable as <span class="tt">clang-&lt;N&gt;</span>, but <span class="tt">update-alternatives --config clang</span> no longer offers it. <br  />
+ <span class="tt">gcc.sh</span> keeps every major it ever registered, so there the highest of all of them wins, whichever run installed it.</p>
+<p><b>One <span class="tt">lldb</span> at a time.</b> <br  />
+ Every <span class="tt">lldb-&lt;N&gt;</span> depends on a <span class="tt">python3-lldb-&lt;N&gt;</span>, and apt.llvm.org makes those conflict with each other, so installing several majors leaves only the highest one's <span class="tt">lldb</span>. In <span class="tt">--mode=full</span>, <span class="tt">/usr/bin/lldb</span> is registered for that major only.</p>
 <p>The modes are meant to be <b>layered</b>: a first <span class="tt">--mode=minimalistic</span> run installs and registers only the compilers, and a later <span class="tt">--mode=full</span> run over the same environment adds <span class="tt">clang-tidy</span>/<span class="tt">clang-format</span>/<span class="tt">clangd</span>/<span class="tt">lldb</span>/<span class="tt">scan-build</span> without touching them. Useful when a compile-only environment and a full analysis one are built from a common base - which is exactly how the <a href="https://github.com/GuillaumeDua/cpp-toolchain/blob/main/Dockerfile">Dockerfile</a>'s <span class="tt">build</span> and <span class="tt">static-analysis</span> stages relate.</p>
 <p><span class="tt">runtime</span> layers the same way, from underneath: it puts <span class="tt">libc++1</span> in place, and a later <span class="tt">--mode=minimalistic</span> run over it adds the compiler and headers that match. <br  />
  That is how <span class="tt">build</span> sits on <span class="tt">runtime</span> - one library, installed once, at the bottom of the stack where the image that only has to <em>run</em> things can stop.</p>
 <p>Example: install the two latest available versions:</p>
 <div class="fragment"><div class="line">sudo ./llvm.sh --versions=&quot;$(sudo ./llvm.sh --list-available --versions=&#39;all&#39; | tail -2)&quot;</div>
 </div><!-- fragment --><hr  />
+<h1 class="doxsection"><a class="anchor" id="listing-versions"></a>
+Listing versions</h1>
+<p><span class="tt">gcc.sh</span> and <span class="tt">llvm.sh</span> answer <span class="tt">--list-available</span> and <span class="tt">--list-installed</span> with one major per line, the form <span class="tt">--versions</span> takes back. <span class="tt">--format=full</span> prints one row per major instead: the Debian version, and whether it is a release or a pre-release build.</p>
+<div class="fragment"><div class="line">$ sudo ./gcc.sh --list-available --versions=all --format=full</div>
+<div class="line">14 14.3.0-12ubuntu1~24~ppa1 release</div>
+<div class="line">15 15.2.0-14ubuntu1~24~ppa1 release</div>
+<div class="line">16 16-20260315-1ubuntu1~24~ppa1 snapshot</div>
+</div><!-- fragment --><p>The version is the installed one for <span class="tt">--list-installed</span>, and for <span class="tt">--list-available</span> the one that would be installed: apt's candidate for <span class="tt">gcc.sh</span>, the suite's own index for <span class="tt">llvm.sh</span>. A version is a <span class="tt">release</span> when its upstream part opens with <span class="tt">&lt;major&gt;.&lt;minor&gt;.&lt;patch&gt;</span>, which a PPA trunk snapshot (<span class="tt">16-20260315-...</span>) and the apt.llvm.org development suite (<span class="tt">1:24~++20261219...</span>) do not. For LLVM that is the whole test: apt.llvm.org serves dated builds of each release branch (<span class="tt">1:23.1.8~++20261215...</span>), so a build made before the branch's final tag - a release candidate - is listed as <span class="tt">release</span> too.</p>
+<hr  />
 <h1 class="doxsection"><a class="anchor" id="binutilssh"></a>
 <span class="tt">binutils.sh</span></h1>
 <div class="fragment"><div class="line">sudo ./binutils.sh [options]</div>

@@ -414,6 +414,7 @@ Dependency updates</h1>
 <br  />
  Two builds of the same commit install the same distro package set, frozen by the archive snapshot, and the same exactly-pinned tools. <br  />
  They do <b>not</b> produce the same image: GCC and Clang pin a major, so each build takes whatever patch level the PPA and <span class="tt">apt.llvm.org</span> serve that day. <br  />
+ GCC's runtime libraries (<span class="tt">libstdc++6</span>, <span class="tt">libgcc-s1</span>, ...) follow no pin at all: the PPA builds them from the newest GCC it carries, which can be a trunk snapshot of a later major - see <a class="el" href="images-validation.html#md_docs_2IMAGES__VALIDATION" title="docs/IMAGES_VALIDATION.md">Images validation</a>. <br  />
  Rebuilding a <em>years-old</em> tag is weaker still: those repositories keep no superseded versions. <br  />
  The published image is the durable artifact, not the ability to recreate it.</dd></dl>
 <h1 class="doxsection"><a class="anchor" id="contributing"></a>
