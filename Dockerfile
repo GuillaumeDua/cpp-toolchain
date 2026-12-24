@@ -48,13 +48,15 @@ ARG UBUNTU_SNAPSHOT=20261025T000000Z
 
 # GCC, from ppa:ubuntu-toolchain-r/test.
 #   Only major versions exist as packages (g++-15).
-#   The `\.\d+\.\d+$` tail keeps this on released tags: gcc-mirror also carries basepoints and
-#   prereleases, and the PPA's newest series is a dated trunk snapshot, not a release.
-# renovate: datasource=github-tags depName=gcc-mirror/gcc extractVersion=^releases/gcc-(?<version>\d+)\.\d+\.\d+$
+#   Renovate reads the PPA's published sources (renovate.json's `toolchain-ppa-gcc` custom datasource) rather than gcc-mirror's release tags:
+#   the PPA can serve a major as a dated trunk snapshot (16-20260315) months after upstream tagged its release,
+#   and the datasource proposes a major only once the PPA serves a release of it.
+#   Its `distro_series` has to move with BASE_IMAGE's Ubuntu release.
+# renovate: datasource=custom.toolchain-ppa-gcc depName=gcc-mirror/gcc
 ARG GCC_VERSIONS=15
 
 # LLVM/Clang, from apt.llvm.org.
-#   Same shape: major only, released tags only - llvm-project publishes release candidates (llvmorg-23.1.0-rc1) that would otherwise propose a major the apt repo lacks.
+#   Major only, released tags only - llvm-project publishes release candidates (llvmorg-23.1.0-rc1) that would otherwise propose a major the apt repo lacks.
 # renovate: datasource=github-releases depName=llvm/llvm-project extractVersion=^llvmorg-(?<version>\d+)\.\d+\.\d+$
 ARG LLVM_VERSIONS=22
 
@@ -65,10 +67,11 @@ ARG LLVM_VERSIONS=22
 ARG IWYU_VERSION=0.26
 
 # CMake, from apt.kitware.com.
-#   cmake.sh resolves this against `apt-cache madison`.
-#   The strict x.y.z tail drops release candidates (v4.4.0-rc3) rather than relying on Renovate's
-#   unstable-filtering default, matching the GCC and LLVM patterns above.
-# renovate: datasource=github-releases depName=Kitware/CMake extractVersion=^v(?<version>\d+\.\d+\.\d+)$
+#   Renovate reads the apt index cmake.sh installs from, so it proposes a version only once Kitware has packaged it.
+#   A GitHub release comes out before that package, and a bump tracked from it fails the build in between.
+#   renovate.json's Kitware/CMake rule names the index, and its suite has to move with BASE_IMAGE's Ubuntu release.
+#   extractVersion keeps the upstream x.y.z of an apt version, which cmake.sh resolves back against `apt-cache madison`.
+# renovate: datasource=deb depName=Kitware/CMake extractVersion=^(?<version>\d+\.\d+\.\d+)-0kitware
 ARG CMAKE_VERSION=4.5.1
 
 # Ninja, from the pre-built binary upstream publishes per platform.
@@ -87,8 +90,11 @@ ARG CONAN_VERSION=2.35.0
 # renovate: datasource=github-releases depName=doxygen/doxygen versioning=regex:^Release_(?<major>\d+)_(?<minor>\d+)_(?<patch>\d+)$
 ARG DOXYGEN_RELEASE=Release_1_18_0
 
-# What build2.sh downloads is verified against the `sha256` sidecar published beside it rather than a hash pinned here, so a version bump stays a one-line change.
-# renovate: datasource=github-tags depName=build2/build2-toolchain extractVersion=^v(?<version>.+)$
+# build2, from download.build2.org.
+#   Renovate reads the version directories listed there (renovate.json's `build2` custom datasource) rather than GitHub tags:
+#   v0.18.0 was tagged and never published, and no CI build turns OPT_IN_INTEGRATE_BUILD2 on to catch a bump to a version like it.
+#   What build2.sh downloads is verified against the `sha256` sidecar published beside it rather than a hash pinned here, so a version bump stays a one-line change.
+# renovate: datasource=custom.build2 depName=build2/build2-toolchain extractVersion=^(?<version>\d+\.\d+\.\d+)/$
 ARG BUILD2_VERSION=0.18.1
 
 # oh-my-zsh publishes no releases and no tags - a commit is the only stable identifier it has, so it
@@ -96,7 +102,7 @@ ARG BUILD2_VERSION=0.18.1
 #   Matched by its own renovate.json manager: a digest pin needs currentDigest rather than
 #   currentValue, which the annotation manager above cannot express.
 # renovate: datasource=git-refs depName=https://github.com/ohmyzsh/ohmyzsh currentValue=master
-ARG OHMYZSH_COMMIT=2dee1cb94f5221de0bc13f4f3fa3680d58207f9e
+ARG OHMYZSH_COMMIT=00c141115932577ef6b619e18e9238bf3ffdb283
 
 # renovate: datasource=github-tags depName=romkatv/powerlevel10k extractVersion=^v(?<version>.+)$
 ARG POWERLEVEL10K_VERSION=1.21.0
@@ -325,8 +331,9 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     && rm -rf /var/lib/apt/lists/*
 
 # C++ toolchain: GNU/GCC
-#   apt-get update here: gcc.sh only refreshes lists when it has to add the ubuntu-toolchain-r PPA,
-#   which the `runtime` stage already registered, so it relies on a populated apt cache.
+#   The apt-get update below fails the build when any source fails to refresh; gcc.sh's own refresh does not.
+#   gcc.sh only needs its PPA to have an index, and the lists were wiped above,
+#   so a failed Ubuntu archive would leave no index for libc6-dev-i386, and gcc-<N>-multilib would be skipped with a warning.
 COPY ./scripts/install/gcc.sh ${TOOLCHAIN_TMP_DIR}/scripts/gcc.sh
 WORKDIR ${TOOLCHAIN_TMP_DIR}
 ARG GCC_VERSIONS

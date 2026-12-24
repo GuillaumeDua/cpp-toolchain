@@ -124,6 +124,23 @@ check_toolchain_origin(){
     fail "[${label}] selector [${requested}] resolved to [${installed}], none of them from ${expected}"
 }
 
+# A GCC_VERSIONS set by hand, or looked up for a different Ubuntu release from the image's,
+#   can name a major the toolchain PPA serves only as a dated trunk snapshot.
+check_gcc_release(){
+    local package="$1"
+
+    # check_origin already failed on a missing package.
+    is_installed "${package}" || return
+
+    local version
+    version=$(dpkg-query --show --showformat='${Version}' "${package}")
+    if ! is_release_version "${version}"; then
+        fail "[${package}] is a trunk snapshot [${version}], not a release - the toolchain PPA serves no release of this major for this Ubuntu release"
+        return
+    fi
+    pass "[${package}] is a release [${version}]"
+}
+
 # The libc++ packages are discovered rather than named, unlike every other check here:
 #   apt.llvm.org has spelled that runtime three ways, and `LLVM_VERSIONS` is not always a bare major
 #   a spelling could be derived from, so a check naming one would keep passing on the others.
@@ -170,6 +187,7 @@ check_runtime_libraries(){
     check_origin 'libstdc++6' "${origin_toolchain_ppa}"
     check_origin 'libgcc-s1'  "${origin_toolchain_ppa}"
     check_libcxx_runtime
+    warn_on_gcc_snapshots
 }
 
 check_build_toolchains(){
@@ -183,6 +201,14 @@ check_build_toolchains(){
 
     check_toolchain_origin 'gcc'   "${GCC_VERSIONS:-}"  "${origin_toolchain_ppa}" "${gcc_majors}" \
         'gcc-%s g++-%s'
+
+    # Bare majors only, for the reason check_toolchain_origin gives.
+    if [[ "${GCC_VERSIONS:-}" =~ ^[0-9]+( [0-9]+)*$ ]]; then
+        local major
+        for major in ${GCC_VERSIONS}; do
+            check_gcc_release "g++-${major}"
+        done
+    fi
     check_toolchain_origin 'clang' "${LLVM_VERSIONS:-}" "${origin_llvm}"          "${clang_majors}" \
         'clang-%s libc++-%s-dev libc++abi-%s-dev'
 

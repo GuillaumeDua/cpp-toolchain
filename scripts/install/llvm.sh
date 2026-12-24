@@ -24,6 +24,7 @@ arg_versions='latest-stable'
 arg_versions_explicit=0
 arg_list_available=0
 arg_list_installed=0
+arg_format='majors'
 arg_silent=1
 arg_alias=0
 arg_mode='full'
@@ -31,6 +32,7 @@ arg_cleanup=0
 
 internal_script_path='impl.sh'
 gpg_key_path='llvm-snapshot.gpg.key'
+suite_index_path='llvm-suite-index.gz'
 gpg_key_installed_path='/etc/apt/trusted.gpg.d/llvm-snapshot.gpg'
 
 # How many times a network-facing step is attempted
@@ -48,6 +50,11 @@ help(){
         [ -l | --list-available ]: Only list available versions, expanding [versions].  Boolean -> default is [0]
         [ --list-installed ]     : Only list the major versions already installed.      Boolean -> default is [0]
                                    Filtered by [versions] when given explicitly, otherwise every installed major is listed.
+        [ --format ]             : What --list-available and --list-installed print.   String: majors|full -> default is [majors]
+            - [majors]           : one major per line
+            - [full]             : one '<major> <Debian version> <release|snapshot>' row per major
+                                   The version is the installed one for --list-installed, the one apt.llvm.org serves for --list-available.
+                                   Only the development suite is a snapshot: a release branch's candidates are listed as release.
         [ -v | --versions ]      : Versions to install.                                 String: all|latest|latest-stable|>=(number)|(space-separated-numbers...) -> default is [latest-stable]
             - [all]              : all versions availables                                  Ex: 'all'
             - [latest]           : only the latest        version available                 Ex: 'latest'
@@ -71,7 +78,7 @@ help(){
     exit 0
 }
 clean(){
-    rm -f "${internal_script_path}" "${gpg_key_path}"
+    rm -f "${internal_script_path}" "${gpg_key_path}" "${suite_index_path}"
 }
 # Every exit path, including the ones that bypass the explicit call below.
 trap clean EXIT
@@ -100,7 +107,7 @@ source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../lib/shared.sh"
 # --- options management ---
 
 options_short=s:,v:,a:,c,l,h
-options_long=silent:,versions:,alias:,mode:,cleanup,help,list-available,list-installed
+options_long=silent:,versions:,alias:,mode:,format:,cleanup,help,list-available,list-installed
 getopt_result=$(getopt -a -n ${this_script_name} --options ${options_short} --longoptions ${options_long} -- "$@")
 
 eval set -- "$getopt_result"
@@ -117,12 +124,16 @@ do
         shift 2
         ;;
     -v | --versions )
-        arg_versions=$(echo $2 | tr -d '\n' | tr '\n' ' ')
+        arg_versions=$(printf '%s' "$2" | tr -s '[:space:]' ' ' | sed 's/^ //; s/ $//')
         arg_versions_explicit=1
         shift 2
         ;;
     --mode )
         arg_mode="$2"
+        shift 2
+        ;;
+    --format )
+        arg_format="$2"
         shift 2
         ;;
     -c | --cleanup )
@@ -164,6 +175,11 @@ case "${arg_mode}" in
     * ) error "invalid --mode=[${arg_mode}] - expected one of: runtime, minimalistic, coverage, full" ;;
 esac
 
+case "${arg_format}" in
+    majors | full ) ;;
+    * ) error "invalid --format=[${arg_format}] - expected one of: majors, full" ;;
+esac
+
 arg_cleanup=$(to_boolean "${arg_cleanup}")
 
 arg_alias=$(to_boolean "${arg_alias}")
@@ -194,19 +210,22 @@ list_installed_llvm_versions(){
     dpkg -l | grep ^ii | awk '{print $2}' | grep -oP "${llvm_version_installed_regex}" | sort -n -u
 }
 
+installed_clang_version(){
+    installed_package_version "clang-$1"
+}
+
 # --list-installed reports what is present rather than what could be installed,
 # so an explicit list is intersected with the set rather than passed through.
 if [[ ${arg_list_installed} == 1 ]]; then
     installed_versions=$(list_installed_llvm_versions)
     if [[ ${arg_versions_explicit} == 1 ]]; then
-        # dpkg lists what is installed, not what upstream calls stable, so this one selector has
-        # no answer here. gcc.sh reads the same list and resolves it as `latest`.
+        # Upstream names its stable major in the installer (CURRENT_LLVM_STABLE), and dpkg cannot tell it,
+        # so this one selector has no answer here. gcc.sh's means the newest release, which an installed version does tell.
         [ "${arg_versions}" != 'latest-stable' ] \
             || error "--list-installed cannot resolve [latest-stable] without the upstream index - use --versions=latest or --versions=all"
-        select_versions "${arg_versions}" "${installed_versions}"
-    elif [ -n "${installed_versions}" ]; then
-        echo "${installed_versions}"
+        installed_versions=$(select_versions "${arg_versions}" "${installed_versions}")
     fi
+    print_versions "${arg_format}" "${installed_versions}" installed_clang_version
     exit 0
 fi
 
@@ -220,9 +239,10 @@ fi
 
 # --- fetch llvm.sh ---
 
-for temporary in "${internal_script_path}" "${gpg_key_path}"; do
+for temporary in "${internal_script_path}" "${gpg_key_path}" "${suite_index_path}"; do
     if [ -f "${temporary}" ]; then
         echo -e "temporary file [${temporary}] already exists" >&2 # not using error to avoid deleting the file
+        trap - EXIT
         exit 1
     fi
 done
@@ -284,6 +304,22 @@ served_llvm_versions(){
     | sort -n -u
 }
 
+# served_clang_version <major> - the clang-<major> version apt.llvm.org serves for this codename.
+#   Read from the suite's own index: --list-available answers before any repository is registered, so apt has none.
+#   Retried, unlike served_llvm_versions: nothing stands in for a version this fails to read.
+served_clang_version(){
+    local suffix="-$1"
+    local url
+
+    [ "$1" != "${llvm_development_version}" ] || suffix=''
+    url="${apt_llvm_base_url}/${codename}/dists/llvm-toolchain-${codename}${suffix}/main/binary-$(host_architecture)/Packages.gz"
+    run_with_retries "${max_attempts}" "fetching [${url}]" \
+        wget "${wget_options[@]}" -O "${suite_index_path}" "${url}" \
+    || error "fetching [${url}] failed"
+    gunzip -c "${suite_index_path}" 2>/dev/null \
+    | awk -v package="clang-$1" '$1 == "Package:" { found = ($2 == package) } found && $1 == "Version:" { print $2; exit }'
+}
+
 # --- which versions ---
 llvm_latest_stable=$(grep -oP '^CURRENT_LLVM_STABLE=\K(\d+)' ${internal_script_path})
 llvm_served_versions=$(served_llvm_versions)
@@ -311,7 +347,9 @@ elif [[ "$arg_versions" =~  ^\>=[0-9]+$ ]]; then
     llvm_versions=$(echo "$all_llvm_versions_available" | awk "\$1 >= ${from_version}")
 elif [[ "$arg_versions" =~  ^[0-9]+( [0-9]+)*$ ]]; then
     log "using user-provided version(s) list: [${arg_versions}]"
-    llvm_versions="${arg_versions}"
+    # One per line and ascending, as the selectors resolve them:
+    #   the install loop reads one major per line, and the last major it installs is the one that keeps its lldb.
+    llvm_versions=$(tr ' ' '\n' <<< "${arg_versions}" | sort -n -u)
 fi
 
 if [ -z "$llvm_versions" ]; then
@@ -334,7 +372,10 @@ fi
 
 ## --- list mod ? ---
 if [[ ${arg_list_available} == 1 ]]; then
-    echo -e "${llvm_versions}"
+    # The installer's table, which stands in when the served suites cannot be read, lists majors that have no version to report.
+    [ "${arg_format}" = 'majors' ] || [ -n "${llvm_served_versions}" ] \
+        || error "--format=full needs the suites apt.llvm.org serves for [${codename}], which could not be read - use --format=majors"
+    print_versions "${arg_format}" "${llvm_versions}" served_clang_version
     exit 0
 fi
 
@@ -470,11 +511,6 @@ for version in "${llvm_versions_to_install[@]}"; do
         || error "installing [${extra_packages}] failed"
     fi
 
-    # WARNING: apt holds one `lldb` at a time, so installing a second major removes the first,
-    #   and the `lldb` slave registered below then points at a binary the earlier major no longer has.
-    #   `--no-remove` cannot be used to prevent it.
-    update_alternative_priority="${version}"
-
     # Every slave has the same shape, /usr/bin/<name> -> /usr/bin/<name>-<version>,
     # so a mode only names the tools it registers.
     alternatives_slaves=('clang++')
@@ -484,7 +520,11 @@ for version in "${llvm_versions_to_install[@]}"; do
         * )            alternatives_slaves+=('clang-format' 'clang-tidy' 'clangd' 'clang-check'  \
                                              'clang-query' 'clang-apply-replacements'            \
                                              'llvm-cov' 'llvm-profdata' 'sancov'                 \
-                                             'scan-build' 'scan-view' 'llvm-symbolizer' 'lldb') ;;
+                                             'scan-build' 'scan-view' 'llvm-symbolizer')
+                       # lldb-<N> depends on python3-lldb-<N>, and every python3-lldb-<N> conflicts with the others (python3-lldb-x.y),
+                       #   so installing a major removes the lldb of the majors installed before it.
+                       # Only the last major keeps its lldb, and the list is ascending, so that is the highest - the one the unversioned links follow.
+                       [ "${version}" != "${llvm_versions_to_install[-1]}" ] || alternatives_slaves+=('lldb') ;;
     esac
 
     alternatives_arguments=()
@@ -494,14 +534,13 @@ for version in "${llvm_versions_to_install[@]}"; do
     done
 
     update-alternatives --quiet                                                                     \
-        --install /usr/bin/clang clang "/usr/bin/clang-${version}" "${update_alternative_priority}"  \
+        --install /usr/bin/clang clang "/usr/bin/clang-${version}" "${version}"                      \
         "${alternatives_arguments[@]}"                                                              \
     || error "update-alternatives of [${version}] failed"
 
 done
 
 # `update-alternatives --install` accepts a slave whose target does not exist, so a tool renamed or dropped upstream registers as a link the image then ships dangling.
-# Checked once every version is in, not per version: the lldb warning above is a link that only the next major invalidates.
 dangling=''
 for registered in ${registered_alternatives[@]+"${registered_alternatives[@]}"}; do
     slave="${registered%% *}"

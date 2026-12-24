@@ -60,6 +60,17 @@ It still gets compiled and run: it is in the image, so it should work.
 
 When a build argument is a selector (`>=15`, `latest-stable`) rather than bare majors, which majors it produced cannot be recomputed, so the check falls back to requiring that at least one installed compiler comes from the expected repository.
 
+**A GCC major the build argument names must be a release.**  
+The toolchain PPA can serve a major as a dated trunk snapshot (`16-20260315-1ubuntu1~24~ppa1`) months after upstream tagged its release.
+Renovate proposes only majors the PPA serves as a release, so the check catches a `GCC_VERSIONS` set by hand, or looked up for a different Ubuntu release from the image's.
+The check fails unless the installed `g++-N` version opens with `<major>.<minor>.<patch>`, which a snapshot's does not: a property of that version rather than one written down, so rule 1 holds.
+Selector builds are not checked, for the reason above.
+
+**A runtime library built from a GCC snapshot is a warning, not a failure.**  
+`libstdc++6`, `libgcc-s1` and the other GCC runtime libraries are one package each per system, built from the newest GCC source the PPA carries, whatever `GCC_VERSIONS` names.
+While that source is a trunk snapshot, the PPA serves no release build of them, so failing would block every build until it publishes one.
+The warning names each such package, on both stages; it shows in the build log only.
+
 ## Where it runs
 
 Four throwaway stages.
@@ -185,7 +196,7 @@ Two of them are implementation details of this repository - they know its packag
 
 | Script in [`details/`](../scripts/checks/details/) | Purpose |
 | --- | --- |
-| <code>package-origins.sh &lt;build\|runtime&gt;</code> | every toolchain package comes from the repository that owns it |
+| <code>package-origins.sh &lt;build\|runtime&gt;</code> | every toolchain package comes from the repository that owns it, and every GCC major `GCC_VERSIONS` names is a release; warns on a GCC runtime library built from a snapshot |
 | `toolchain-commands.sh` | every toolchain command still resolves through the alternative its installer registered |
 | <code>cxx-runtime.sh &lt;compile\|inspect\|run&gt; &lt;directory&gt;</code> | build the payload, prove it links dynamically, prove it runs |
 | <code>cxx-stdlib-parity.sh &lt;record\|verify&gt; &lt;file&gt;</code> | the stage that runs the binaries has the libraries the stage that built them used |
@@ -320,6 +331,7 @@ Each fault below must turn the corresponding check red:
 | edit a version in `/validate/stdlib.expected` | parity alone, before a single binary runs |
 | drop `PIPX_HOME` and `PIPX_BIN_DIR` from the conan install in `build` | the `conan --version` step of `validate-build` |
 | `apt-get install -y clang` in `static-analysis` | the command check, naming `/usr/bin/clang` and the major it points at |
+| `GCC_VERSIONS` naming a major the PPA serves only as a snapshot | the release check, naming the snapshot version |
 
 ## What this deliberately does not check
 

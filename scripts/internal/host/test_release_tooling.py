@@ -46,8 +46,10 @@ DOXYGEN_SCHEME = r"regex:^Release_(?<major>\d+)_(?<minor>\d+)_(?<patch>\d+)$"
 
 DOCKERFILE = """\
 ARG UBUNTU_SNAPSHOT=20260825T000000Z
-# renovate: datasource=github-tags depName=gcc-mirror/gcc extractVersion=^releases/gcc-(?<version>\\d+)\\.\\d+\\.\\d+$
+# renovate: datasource=custom.toolchain-ppa-gcc depName=gcc-mirror/gcc
 ARG GCC_VERSIONS=15
+# renovate: datasource=github-releases depName=llvm/llvm-project extractVersion=^llvmorg-(?<version>\\d+)\\.\\d+\\.\\d+$
+ARG LLVM_VERSIONS=22
 # renovate: datasource=github-releases depName=doxygen/doxygen versioning=regex:^Release_(?<major>\\d+)_(?<minor>\\d+)_(?<patch>\\d+)$
 ARG DOXYGEN_RELEASE=Release_1_18_0
 """
@@ -291,6 +293,7 @@ class DiffingGuard(unittest.TestCase):
         out = render("--tag", "v1.4", "--previous-ref", "")
         self.assertIn("| `20260825T000000Z` |", out)
         self.assertIn("| GCC | `15` |", out)
+        self.assertIn("| LLVM | `22` |", out)
         self.assertIn("| Doxygen | `1.18.0` |", out)
 
     def test_an_unreadable_previous_ref_fails_the_record(self):
@@ -979,8 +982,7 @@ class Pins(unittest.TestCase):
 
     # Without the annotation above it, an ARG is also reported as unwatched,
     # and the sound case cannot assert an empty result.
-    ANNOTATION = (r"# renovate: datasource=github-tags depName=gcc-mirror/gcc"
-                  r" extractVersion=^releases/gcc-(?<version>\d+)\.\d+\.\d+$")
+    ANNOTATION = "# renovate: datasource=custom.toolchain-ppa-gcc depName=gcc-mirror/gcc"
 
     def check(self, declaration):
         problems, _ = check_dependencies_pins.check(f"{self.ANNOTATION}\n{declaration}\n",
