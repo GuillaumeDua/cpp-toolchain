@@ -10,8 +10,8 @@
 # every standard it exposes, plus the cross triplets. What this adds is the dev stage, which no
 # validate stage derives from, reached by digest once it is published.
 #
-# TODO: cmake, clang-tidy and the vcpkg/conan paths are unexercised anywhere. A validate stage is the
-#   place for them, so a pull request fails before an rc exists.
+# TODO: cmake, clang-tidy and vcpkg are unexercised anywhere. A validate stage is the place for them,
+#   so a pull request fails before an rc exists.
 set -euo pipefail
 
 tmp=$(mktemp -d)

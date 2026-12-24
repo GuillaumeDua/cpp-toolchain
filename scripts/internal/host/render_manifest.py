@@ -341,8 +341,8 @@ def merge_collected(per_stage, parents):
     """({group: {name: version}}, {group: {component: [stage]}}) over every stage.
 
     The two answer different halves. A version is what an image reports, and `-` is a component
-    that is installed and cannot state one - vcpkg, conan and doxygen are installed outside apt -
-    so it carries a stage and no version, which is why `introduced` is the wider of the two.
+    that is installed and cannot state one - vcpkg, which dpkg does not own and which answers with
+    a date - so it carries a stage and no version, which is why `introduced` is the wider of the two.
 
     A name collected in several stages must carry the same value in all of them: `documentation`
     and `dev` reporting different doxygen is a build that installed two, which is a fault rather
@@ -457,9 +457,9 @@ def installed_cell(name, pinned, versions, introduced, versioning):
     version reads as "not installed", which for a pinned component is the one thing it never means.
     `-` carries that meaning and only that one - the pin names something no image has.
 
-    A component with a stage and no version is the third case: vcpkg, conan and doxygen are
-    installed outside apt, so no package states their version and the pin is the answer. Presence
-    is measured either way, which is what separates this from `-`.
+    A component with a stage and no version is the third case: dpkg does not own vcpkg, and its
+    `version` command answers with a date, so the pin is the answer. Presence is measured either
+    way, which is what separates this from `-`.
     Empty is left for a pin the collection does not reach.
     A record carrying no collection at all renders no `Installed` column for a cell to be empty in.
     """
@@ -648,20 +648,24 @@ def installed_changes(current, previous):
     Flat rather than nested under the group: a collected name already says which one it is in.
     Libraries sort by package rather than by key: `libc6-i386` sorts before `libc6-package`.
 
-    A field one record carries and the other does not, on a component both carry, is left out:
+    A field one of the records carries for no component at all is left out where both carry the component:
     that is the collector recording more or less about the same package, not the package moving.
     `-package`, absent up to v1.7, would otherwise list every library as newly installed.
+    A single package losing a field the others keep is a move, and gets its row.
     """
+    def fields(collected):
+        return {split_key(name, collected)[1] for name in collected}
+
     rows = []
     for group in schema.VERSION_GROUPS:
         now, before = current.get(group) or {}, previous.get(group) or {}
         # Both sides, because the suffix rule needs the component a field belongs to present.
         known = {**before, **now}
+        recorded_by_both = fields(now) & fields(before)
 
-        def recorded_on_one_side(name):
+        def new_to_the_schema(name):
             component, field = split_key(name, known)
-            return field != "version" and component in now and component in before \
-                and (name in now) != (name in before)
+            return component in now and component in before and field not in recorded_by_both
 
         def label(name):
             if group != "libraries":
@@ -674,7 +678,7 @@ def installed_changes(current, previous):
             return package, LIBRARY_COLUMNS.index(field)
 
         moved = {name: move for name, move in moved_pins(now, before).items()
-                 if not recorded_on_one_side(name)}
+                 if not new_to_the_schema(name)}
         order = sorted(moved, key=by_package) if group == "libraries" else ()
         rows += diff_rows(moved, label, lambda name, value: f"`{value}`", order=order)
     return rows
