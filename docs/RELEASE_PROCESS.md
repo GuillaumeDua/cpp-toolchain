@@ -172,6 +172,8 @@ So the guarantees are not read as stronger than they are:
   Unlike `bumps:`, which [release-candidate-check.yml](../.github/workflows/release-candidate-check.yml) re-derives, it can only be re-read by pulling those images again.
   It records what the build saw, not an independently verified fact.
   A component two stages report at different versions fails the merge rather than resolving to a winner, so the recorded mapping is cross-checked rather than taken from one image on trust.
+- `bumps:` carries the base image's digest **from v1.9 on**.  
+  `--check-bumps` on `releases/v1.8.yaml` therefore reports an `ubuntu` move that record lacks, which is expected: a shipped record is immutable.
 - `releases/v*.yaml` is a file like any other:  
   A hand-written *real* digest that was never tested cannot be caught mechanically.  
   The smoke check covers `dev` by digest; the rest rides on review and branch protection.

@@ -237,8 +237,8 @@ def validate(path, data):
                         errors.append(f"versions.{group}.{name}: expected a non-empty string")
 
     # `introduced:` says which stage first carries each component, and is a superset of `versions:`
-    # rather than a mirror of it: a component whose version no package states - vcpkg, conan and
-    # doxygen are installed outside apt - still has a stage.
+    # rather than a mirror of it: a component that cannot state its version - vcpkg, which
+    # dpkg does not own and which answers with a date - still has a stage.
     # It is keyed per component, so a library's `-abi`, `-cxxabi` and `-package` keys fold onto their package
     # instead of repeating its stage three times.
     introduced = data.get("introduced")

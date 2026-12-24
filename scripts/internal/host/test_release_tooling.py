@@ -431,7 +431,7 @@ class Versions(unittest.TestCase):
         self.assertEqual(introduced["tools"]["lcov"], ["documentation", "dev"])
 
     def test_a_component_with_no_version_still_carries_a_stage(self):
-        # vcpkg, conan and doxygen are installed outside apt, so presence is all the image states.
+        # dpkg does not own vcpkg, and its `version` command answers with a date: presence is all the image states.
         versions, introduced = self.collect({
             "runtime": self.WHOLE,
             "build": self.WHOLE + self.TOOLCHAIN + "tools.vcpkg=-\n",
@@ -519,6 +519,18 @@ class Versions(unittest.TestCase):
         previous = dict(self.COLLECTED, libraries=libraries)
         self.assertEqual(render_manifest.installed_changes(self.COLLECTED, previous), [])
         self.assertEqual(render_manifest.installed_changes(previous, self.COLLECTED), [])
+
+    def test_a_field_one_package_alone_loses_is_a_change(self):
+        # libc++1-22 still carries both, so the record has not stopped collecting them.
+        for field, label, value in (("abi", "ABI", "GLIBCXX_3.4.34"), ("cxxabi", "C++ ABI", "CXXABI_1.3.16")):
+            with self.subTest(field=field):
+                libraries = dict(self.COLLECTED["libraries"])
+                del libraries[f"libstdc++6-{field}"]
+                without = dict(self.COLLECTED, libraries=libraries)
+                self.assertEqual(render_manifest.installed_changes(without, self.COLLECTED),
+                                 [f"| libstdc++6 ({label}) | `{value}` | - |"])
+                self.assertEqual(render_manifest.installed_changes(self.COLLECTED, without),
+                                 [f"| libstdc++6 ({label}) | - | `{value}` |"])
 
     def test_a_package_new_to_the_record_lists_every_field(self):
         libraries = {name: value for name, value in self.COLLECTED["libraries"].items()

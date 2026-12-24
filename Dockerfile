@@ -421,6 +421,9 @@ RUN apt-get update -qqy --error-on=any                                          
     && bash /opt/cpp-toolchain-scripts/checks/details/cxx-runtime.sh inspect /validate                      \
     && bash /opt/cpp-toolchain-scripts/checks/details/cxx-stdlib-parity.sh record /validate/stdlib.expected \
     && rm -rf /var/lib/apt/lists/*
+# Not root: a conan under /root answers for root alone. HOME, because conan creates its cache before it answers.
+USER nobody
+RUN HOME=/tmp conan --version
 
 # The binaries are built by `build` and executed here,
 #   the only arrangement that proves what `runtime` ships can still run what `build` produces.
