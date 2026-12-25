@@ -44,7 +44,7 @@ ARG BASE_IMAGE=ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a552
 #   The only pin Renovate cannot own - a datasource must enumerate available versions,
 #   and the service accepts any timestamp without publishing an index.
 #   Bumped by .github/workflows/ubuntu-snapshot.yml.
-ARG UBUNTU_SNAPSHOT=20261025T000000Z
+ARG UBUNTU_SNAPSHOT=20261225T000000Z
 
 # GCC, from ppa:ubuntu-toolchain-r/test.
 #   Only major versions exist as packages (g++-15).
