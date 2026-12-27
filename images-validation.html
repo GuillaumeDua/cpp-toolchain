@@ -314,6 +314,7 @@ flowchart TD
 </table>
 <p>Each tree is named after the <b>standard library its binaries link</b>, not after the compiler that produced them: what has to be present at run time is the library, and one tree can hold both compilers. That is why <span class="tt">clang++</span> appears twice - left alone it links libstdc++, GCC's being the Linux default, so libc++ is reached only through an explicit <span class="tt">-stdlib=libc++</span>.</p>
 <p>The name is then the expectation, checked in the <span class="tt">NEEDED</span> entry <span class="tt">inspect</span> reads and in the <span class="tt">stdlib=</span> line the payload prints. Accepting either implementation in either tree is what would let a <span class="tt">-stdlib=libc++</span> that quietly fell back to libstdc++ pass both.</p>
+<p><span class="tt">validate-build</span> ends by running <span class="tt">conan --version</span> as <span class="tt">nobody</span>: conan is installed by <span class="tt">pipx</span>, whose default location only the installing user can reach.</p>
 <h2 class="doxsection"><a class="anchor" id="parity-the-same-library-on-both-sides"></a>
 Parity: the same library on both sides</h2>
 <p>Running the binaries proves the runtime works. It does not say <em>why</em> when it does not, because a version skew surfaces as an unresolved symbol and names nothing useful.</p>
@@ -459,8 +460,10 @@ Proving the gate can fail</h1>
 <tr class="markdownTableRowOdd">
 <td class="markdownTableBodyNone">edit a version in <span class="tt">/validate/stdlib.expected</span>  </td><td class="markdownTableBodyNone">parity alone, before a single binary runs  </td></tr>
 <tr class="markdownTableRowEven">
-<td class="markdownTableBodyNone"><span class="tt">apt-get install -y clang</span> in <span class="tt">static-analysis</span>  </td><td class="markdownTableBodyNone">the command check, naming <span class="tt">/usr/bin/clang</span> and the major it points at  </td></tr>
+<td class="markdownTableBodyNone">drop <span class="tt">PIPX_HOME</span> and <span class="tt">PIPX_BIN_DIR</span> from the conan install in <span class="tt">build</span>  </td><td class="markdownTableBodyNone">the <span class="tt">conan --version</span> step of <span class="tt">validate-build</span>  </td></tr>
 <tr class="markdownTableRowOdd">
+<td class="markdownTableBodyNone"><span class="tt">apt-get install -y clang</span> in <span class="tt">static-analysis</span>  </td><td class="markdownTableBodyNone">the command check, naming <span class="tt">/usr/bin/clang</span> and the major it points at  </td></tr>
+<tr class="markdownTableRowEven">
 <td class="markdownTableBodyNone"><span class="tt">GCC_VERSIONS</span> naming a major the PPA serves only as a snapshot  </td><td class="markdownTableBodyNone">the release check, naming the snapshot version  </td></tr>
 </table>
 <h1 class="doxsection"><a class="anchor" id="what-this-deliberately-does-not-check"></a>

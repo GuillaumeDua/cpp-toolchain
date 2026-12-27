@@ -348,6 +348,8 @@ What the release process assumes</h1>
  That is precisely what the digest assertion catches: promotion fails loudly rather than shipping moved bytes.</li>
 <li><span class="tt">versions:</span> is <b>collected from the images the rc pushed</b>, one run per published stage, and never recomputed. <br  />
  Every stage is collected rather than the deepest one alone, because no single image can say which stage first carries a component, which is what <span class="tt">introduced:</span> records. Unlike <span class="tt">bumps:</span>, which <a href="https://github.com/GuillaumeDua/cpp-toolchain/blob/main/.github/workflows/release-candidate-check.yml">release-candidate-check.yml</a> re-derives, it can only be re-read by pulling those images again. It records what the build saw, not an independently verified fact. A component two stages report at different versions fails the merge rather than resolving to a winner, so the recorded mapping is cross-checked rather than taken from one image on trust.</li>
+<li><span class="tt">bumps:</span> carries the base image's digest <b>from v1.9 on</b>. <br  />
+ <span class="tt">--check-bumps</span> on <span class="tt">releases/v1.8.yaml</span> therefore reports an <span class="tt">ubuntu</span> move that record lacks, which is expected: a shipped record is immutable.</li>
 <li><span class="tt">releases/v*.yaml</span> is a file like any other: <br  />
  A hand-written <em>real</em> digest that was never tested cannot be caught mechanically. <br  />
  The smoke check covers <span class="tt">dev</span> by digest; the rest rides on review and branch protection.</li>
