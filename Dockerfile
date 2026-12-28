@@ -37,7 +37,7 @@
 # Base image.
 #   Tracked by its own renovate.json manager rather than the annotation above,
 #   because a digest pin needs currentValue and currentDigest captured separately.
-ARG BASE_IMAGE=ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+ARG BASE_IMAGE=ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
 
 # Ubuntu archive snapshot (https://snapshot.ubuntu.com).
 #   freezes apt to a point in time, so the distro packages installed below resolve identically on every rebuild without pinning each one.
@@ -72,7 +72,7 @@ ARG IWYU_VERSION=0.26
 #   renovate.json's Kitware/CMake rule names the index, and its suite has to move with BASE_IMAGE's Ubuntu release.
 #   extractVersion keeps the upstream x.y.z of an apt version, which cmake.sh resolves back against `apt-cache madison`.
 # renovate: datasource=deb depName=Kitware/CMake extractVersion=^(?<version>\d+\.\d+\.\d+)-0kitware
-ARG CMAKE_VERSION=4.5.1
+ARG CMAKE_VERSION=4.5.2
 
 # Ninja, from the pre-built binary upstream publishes per platform.
 #   The archive's `ninja-build` is 1.11.1, from August 2022, and the snapshot above freezes it there.
@@ -84,7 +84,7 @@ ARG NINJA_VERSION=1.13.2
 ARG VCPKG_VERSION=2026.10.16
 
 # renovate: datasource=pypi depName=conan
-ARG CONAN_VERSION=2.35.0
+ARG CONAN_VERSION=2.36.0
 
 # Doxygen tags use underscores (Release_1_18_0) while the download asset uses dots - doxygen.sh derives both.
 # renovate: datasource=github-releases depName=doxygen/doxygen versioning=regex:^Release_(?<major>\d+)_(?<minor>\d+)_(?<patch>\d+)$
@@ -102,7 +102,7 @@ ARG BUILD2_VERSION=0.18.1
 #   Matched by its own renovate.json manager: a digest pin needs currentDigest rather than
 #   currentValue, which the annotation manager above cannot express.
 # renovate: datasource=git-refs depName=https://github.com/ohmyzsh/ohmyzsh currentValue=master
-ARG OHMYZSH_COMMIT=00c141115932577ef6b619e18e9238bf3ffdb283
+ARG OHMYZSH_COMMIT=aa66aabd6b64e90c66d9e177bcd0d8e01c0201a5
 
 # renovate: datasource=github-tags depName=romkatv/powerlevel10k extractVersion=^v(?<version>.+)$
 ARG POWERLEVEL10K_VERSION=1.21.0
@@ -321,11 +321,13 @@ RUN \
     && /opt/vcpkg/bootstrap-vcpkg.sh -disableMetrics            \
     && ln -s /opt/vcpkg/vcpkg /usr/local/bin/vcpkg
 ARG CONAN_VERSION
+# conan through pipx, which works around pip's "error: externally-managed-environment".
+#   pipx defaults to the installing user's ~/.local, which is /root/.local here: off the image's PATH,
+#   and unreadable for any other user. PIPX_HOME and PIPX_BIN_DIR move the venv to /opt and the command to /usr/local/bin.
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
-    # conan (with work-around for pip "error: externally-managed-environment")
     apt-get update -qqy && apt-get install -qqy --no-install-recommends \
         pipx                                                    \
-    && (pipx install "conan==${CONAN_VERSION}" > /dev/null) \
+    && (PIPX_HOME=/opt/pipx PIPX_BIN_DIR=/usr/local/bin pipx install "conan==${CONAN_VERSION}" > /dev/null) \
     && rm -rf /var/lib/apt/lists/*
 
 # C++ toolchain: GNU/GCC
@@ -426,6 +428,9 @@ RUN apt-get update -qqy --error-on=any                                          
     && bash /opt/cpp-toolchain-scripts/checks/details/cxx-runtime.sh inspect /validate                      \
     && bash /opt/cpp-toolchain-scripts/checks/details/cxx-stdlib-parity.sh record /validate/stdlib.expected \
     && rm -rf /var/lib/apt/lists/*
+# Not root: a conan under /root answers for root alone. HOME, because conan creates its cache before it answers.
+USER nobody
+RUN HOME=/tmp conan --version
 
 # The binaries are built by `build` and executed here,
 #   the only arrangement that proves what `runtime` ships can still run what `build` produces.

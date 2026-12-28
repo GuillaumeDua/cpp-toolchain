@@ -148,6 +148,8 @@ That is why `clang++` appears twice - left alone it links libstdc++, GCC's being
 The name is then the expectation, checked in the `NEEDED` entry `inspect` reads and in the `stdlib=` line the payload prints.
 Accepting either implementation in either tree is what would let a `-stdlib=libc++` that quietly fell back to libstdc++ pass both.
 
+`validate-build` ends by running `conan --version` as `nobody`: conan is installed by `pipx`, whose default location only the installing user can reach.
+
 ### Parity: the same library on both sides
 
 Running the binaries proves the runtime works.
@@ -327,6 +329,7 @@ Each fault below must turn the corresponding check red:
 | drop `libc++1` from `llvm.sh`'s `runtime_libraries_for` | the origin check, then parity, then `run /validate/libcxx` |
 | drop `-stdlib=libc++` from the `libcxx/` compile line | `inspect` and `run`, both naming the implementation they expected |
 | edit a version in `/validate/stdlib.expected` | parity alone, before a single binary runs |
+| drop `PIPX_HOME` and `PIPX_BIN_DIR` from the conan install in `build` | the `conan --version` step of `validate-build` |
 | `apt-get install -y clang` in `static-analysis` | the command check, naming `/usr/bin/clang` and the major it points at |
 | `GCC_VERSIONS` naming a major the PPA serves only as a snapshot | the release check, naming the snapshot version |
 
