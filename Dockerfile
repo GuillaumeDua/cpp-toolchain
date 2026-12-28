@@ -72,7 +72,7 @@ ARG IWYU_VERSION=0.26
 #   renovate.json's Kitware/CMake rule names the index, and its suite has to move with BASE_IMAGE's Ubuntu release.
 #   extractVersion keeps the upstream x.y.z of an apt version, which cmake.sh resolves back against `apt-cache madison`.
 # renovate: datasource=deb depName=Kitware/CMake extractVersion=^(?<version>\d+\.\d+\.\d+)-0kitware
-ARG CMAKE_VERSION=4.5.1
+ARG CMAKE_VERSION=4.5.2
 
 # Ninja, from the pre-built binary upstream publishes per platform.
 #   The archive's `ninja-build` is 1.11.1, from August 2022, and the snapshot above freezes it there.
