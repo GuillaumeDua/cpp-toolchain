@@ -37,7 +37,7 @@
 # Base image.
 #   Tracked by its own renovate.json manager rather than the annotation above,
 #   because a digest pin needs currentValue and currentDigest captured separately.
-ARG BASE_IMAGE=ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+ARG BASE_IMAGE=ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
 
 # Ubuntu archive snapshot (https://snapshot.ubuntu.com).
 #   freezes apt to a point in time, so the distro packages installed below resolve identically on every rebuild without pinning each one.
