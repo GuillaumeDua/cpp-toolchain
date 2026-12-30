@@ -37,7 +37,7 @@
 # Base image.
 #   Tracked by its own renovate.json manager rather than the annotation above,
 #   because a digest pin needs currentValue and currentDigest captured separately.
-ARG BASE_IMAGE=ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
+ARG BASE_IMAGE=ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
 
 # Ubuntu archive snapshot (https://snapshot.ubuntu.com).
 #   freezes apt to a point in time, so the distro packages installed below resolve identically on every rebuild without pinning each one.
@@ -46,12 +46,12 @@ ARG BASE_IMAGE=ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a552
 #   Bumped by .github/workflows/ubuntu-snapshot.yml.
 ARG UBUNTU_SNAPSHOT=20261225T000000Z
 
-# GCC, from ppa:ubuntu-toolchain-r/test.
+# GCC, from ppa:ubuntu-toolchain-r/ppa.
 #   Only major versions exist as packages (g++-15).
 #   Renovate reads the PPA's published sources (renovate.json's `toolchain-ppa-gcc` custom datasource) rather than gcc-mirror's release tags:
 #   the PPA can serve a major as a dated trunk snapshot (16-20260315) months after upstream tagged its release,
 #   and the datasource proposes a major only once the PPA serves a release of it.
-#   Its `distro_series` has to move with BASE_IMAGE's Ubuntu release.
+#   The PPA and the `distro_series` in its URL have to move with BASE_IMAGE's Ubuntu release.
 # renovate: datasource=custom.toolchain-ppa-gcc depName=gcc-mirror/gcc
 ARG GCC_VERSIONS=15
 
@@ -75,7 +75,7 @@ ARG IWYU_VERSION=0.27
 ARG CMAKE_VERSION=4.5.2
 
 # Ninja, from the pre-built binary upstream publishes per platform.
-#   The archive's `ninja-build` is 1.11.1, from August 2022, and the snapshot above freezes it there.
+#   The archive's `ninja-build` stays at the version its Ubuntu release shipped, and the snapshot above freezes it there.
 # renovate: datasource=github-releases depName=ninja-build/ninja extractVersion=^v(?<version>\d+\.\d+\.\d+)$
 ARG NINJA_VERSION=1.13.2
 
@@ -245,8 +245,6 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
         gpg gpg-agent gnupg                                 \
         software-properties-common lsb-release apt-utils    \
         python3                                             \
-   && add-apt-repository -y ppa:ubuntu-toolchain-r/test     \
-   && apt-get update -qqy && apt-get install -qqy --no-install-recommends \
         wget openssh-client                                 \
         sudo tzdata curl libssl-dev                         \
         less tar zip unzip gzip                             \

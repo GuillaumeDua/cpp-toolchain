@@ -42,7 +42,7 @@ help(){
         [ -v | --versions ]      : Versions to install.                                             String: all|latest|latest-stable|>=(number)|(space-separated-numbers...) -> default is [latest-stable]
             - [all]              : all versions availables                                              Ex: 'all'
             - [latest]           : only the latest        version available                             Ex: 'latest'
-            - [latest-stable]    : only the latest version the PPA serves as a release, not a trunk snapshot   Ex: 'latest-stable'
+            - [latest-stable]    : only the latest version the PPAs serve as a release, not a trunk snapshot   Ex: 'latest-stable'
             - [>=(number)]       : all versions greater or equal to <number>.                           Ex: '>=42'
             - [numbers...]       : only listed versions.                                                Ex: '13 25 42' (space-separated)
         [ -s | --silent ]        : Run in silent mod.                                               Boolean -> default is [1]
@@ -56,7 +56,7 @@ help(){
         [ -m | --minimalistic]   : Alias for --mode=minimalistic, kept for compatibility.           Boolean -> default is [0]
         [ -h | --help ]          : Display usage/help
 
-    Re-running for an installed major upgrades it to the build the PPA currently serves.
+    Re-running for an installed major upgrades it to the build the toolchain PPAs currently serve.
     A package built from a GCC trunk snapshot is installed with a warning naming it.
 
     For instance, to only install the two latest versions available, use:
@@ -74,7 +74,7 @@ error_diagnosis(){
         fi
         echo -e "\t- mode:                 [${arg_mode}]"
         echo -e "\t- versions requested:   [${arg_versions}]"
-        echo -e "\t- toolchain PPA source: [${sources:-<none registered>}]"
+        echo -e "\t- toolchain PPA sources: [${sources:-<none registered>}]"
     } >&2
 }
 
@@ -221,21 +221,119 @@ log "arguments - list-available: [${arg_list_available}]"
 log "arguments - multilib:       [${arg_multilib}]"
 log "arguments - mode:           [${arg_mode}]"
 
-# --- use ppa:ubuntu-toolchain-r/test
+# --- toolchain PPAs ---
 
-ubuntu_toolchain_r_ppa="ubuntu-toolchain-r/test"
-is_ubuntu_toolchain_r_ppa_added=$(grep -r "${ubuntu_toolchain_r_ppa}" /etc/apt/sources.list.d/ >/dev/null 2>&1 && echo true || echo false)
-if [ "${is_ubuntu_toolchain_r_ppa_added}" = false ]; then
-    log "adding ppa: [${ubuntu_toolchain_r_ppa}] ..."
-    # Unchecked, a failure here leaves the distro's own gcc as the only candidate,
-    # surfacing much later as a requested version that is "not available".
-    run_with_retries "${max_attempts}" "adding ppa [${ubuntu_toolchain_r_ppa}]" \
-        add-apt-repository -y --no-update "ppa:${ubuntu_toolchain_r_ppa}" \
-    || error "adding ppa [${ubuntu_toolchain_r_ppa}] failed"
-fi
+# Launchpad PPAs, as <owner>/<name>.
+#   Each serves its own majors, and which ones differs per codename.
+#   apt resolves a major served by several to its highest version, so the order carries no meaning.
+gcc_ppas=(
+    ubuntu-toolchain-r/ppa
+    ubuntu-toolchain-r/test
+)
 
-# Refreshed on every run, not only when the PPA was just added:
-#   re-running for an installed major is how it moves to the build the PPA serves now,
+# The codename of the Ubuntu release, or of the one a derivative is built on.
+ubuntu_codename(){
+    ( . /etc/os-release && echo "${UBUNTU_CODENAME:-${VERSION_CODENAME:-}}" )
+}
+
+# apt-helper ships with apt, where curl and wget may both be missing.
+# A 404 is an answer rather than a failure: the PPA has nothing for that codename or architecture, and no file is written.
+download_unless_not_found(){
+    local url="$1" destination="$2"
+    local output
+
+    output=$(LC_ALL=C /usr/lib/apt/apt-helper download-file "${url}" "${destination}" 2>&1) && return 0
+    rm -f "${destination}"
+    grep -qE '^ +404 ' <<< "${output}" && return 0
+    echo "${output}"
+    return 1
+}
+
+# ppa_serves_gcc <ppa> <codename> - 0: yes, 1: no, 2: could not be determined.
+ppa_serves_gcc(){
+    local ppa="$1" codename="$2"
+    local directory index status=1
+
+    index="https://ppa.launchpadcontent.net/${ppa}/ubuntu/dists/${codename}/main/binary-$(host_architecture)/Packages.gz"
+    directory=$(mktemp -d)
+    if ! run_with_retries "${max_attempts}" "reading the index of ppa [${ppa}]" \
+            download_unless_not_found "${index}" "${directory}/Packages.gz"
+    then
+        status=2
+    elif [ -f "${directory}/Packages.gz" ] \
+      && gzip -dc "${directory}/Packages.gz" | grep -qE '^Package: gcc-[0-9]+$'
+    then
+        status=0
+    fi
+    rm -rf "${directory}"
+    return "${status}"
+}
+
+is_ppa_registered(){
+    grep -rqF "$1/ubuntu" /etc/apt/sources.list /etc/apt/sources.list.d/ 2>/dev/null
+}
+
+# Limits a PPA to the packages built from a gcc-<major> source.
+#   ubuntu-toolchain-r/ppa also carries rebuilds of the system Python and of LLVM, versioned above the Ubuntu archive's,
+#   which an unrelated `apt upgrade` would install.
+#   Priority 1 leaves those installable where nothing else provides them.
+# The first record that matches a package wins, so the gcc one has to precede the wildcard.
+# `:any` keeps the i386 runtime libraries in step with the native ones, as multiarch requires.
+pin_ppa_to_gcc(){
+    local ppa="$1"
+    # Launchpad leaves the name out of the origin of a PPA called `ppa`.
+    local origin="LP-PPA-${ppa/\//-}"
+    origin="${origin%-ppa}"
+
+    cat > "/etc/apt/preferences.d/${ppa/\//-}-gcc-only" <<EOF
+Package: src:/^gcc-[0-9]+\$/:any
+Pin: release o=${origin}
+Pin-Priority: 500
+
+Package: *
+Pin: release o=${origin}
+Pin-Priority: 1
+EOF
+}
+
+# A PPA registered by other means keeps the priorities its owner gave it.
+register_ppa(){
+    local ppa="$1"
+
+    is_ppa_registered "${ppa}" && return 0
+    log "adding ppa: [${ppa}] ..."
+    pin_ppa_to_gcc "${ppa}" || error "restricting ppa [${ppa}] to GCC failed"
+    run_with_retries "${max_attempts}" "adding ppa [${ppa}]" \
+        add-apt-repository -y --no-update "ppa:${ppa}" \
+    || error "adding ppa [${ppa}] failed"
+}
+
+has_ppa_index(){
+    LC_ALL=C apt-cache policy 2>/dev/null | grep -qF "/$1/ubuntu "
+}
+
+# Without one of these PPAs the distribution's own gcc is the only candidate,
+#   so an unknown answer is fatal: carrying on could install an older compiler than the one the PPA serves.
+codename=$(ubuntu_codename)
+selected_ppas=()
+for ppa in "${gcc_ppas[@]}"; do
+    ppa_status=0
+    ppa_serves_gcc "${ppa}" "${codename}" || ppa_status=$?
+    case "${ppa_status}" in
+        0 ) selected_ppas+=("${ppa}") ;;
+        1 ) log "ppa [${ppa}] serves no GCC for [${codename}], skipping" ;;
+        * ) error "cannot tell whether ppa [${ppa}] serves GCC for [${codename}]" ;;
+    esac
+done
+[ ${#selected_ppas[@]} -gt 0 ] \
+    || error "no PPA serves GCC for [${codename}] on [$(host_architecture)]. PPAs checked: [${gcc_ppas[*]}]"
+
+for ppa in "${selected_ppas[@]}"; do
+    register_ppa "${ppa}"
+done
+
+# Refreshed on every run, not only when a PPA was just added:
+#   re-running for an installed major is how it moves to the build the PPAs serve now,
 #   and against a stale index apt would resolve the version already installed.
 # A failed refresh is a warning: apt-get update fails when any one source does, after refreshing every source it could reach,
 #   so an unrelated broken repository must not block a re-run.
@@ -243,16 +341,20 @@ fi
 #   by default apt-get update only prints a W: line and exits 0, so a stale index would pass for a fresh one.
 #   Passed as a key rather than the flag: apt before 2.1.16 - focal has 2.0 - ignores an unknown key and rejects an unknown flag,
 #   and on such apt a transient error still passes as a refresh.
-# No index for the PPA is fatal, and retried as a failed refresh:
-#   a PPA registered but never fetched - just added, or its lists wiped as an image stage does - leaves the Ubuntu archive's gcc as the only candidates.
-has_ppa_index(){
-    LC_ALL=C apt-cache policy 2>/dev/null | grep -qF "${ubuntu_toolchain_r_ppa}"
+# No index for a selected PPA is fatal, and retried as a failed refresh:
+#   a PPA registered but never fetched - just added, or its lists wiped as an image stage does - leaves its majors to an older source.
+ppas_without_index(){
+    local ppa
+    for ppa in "${selected_ppas[@]}"; do
+        has_ppa_index "${ppa}" || echo "${ppa}"
+    done
 }
 refresh_apt_index(){
-    apt-get update -qqy -o Acquire::Retries=${max_attempts} -o APT::Update::Error-Mode=any && has_ppa_index
+    apt-get update -qqy -o Acquire::Retries=${max_attempts} -o APT::Update::Error-Mode=any && [ -z "$(ppas_without_index)" ]
 }
 if ! run_with_retries "${max_attempts}" "refreshing the apt index" refresh_apt_index; then
-    has_ppa_index || error "apt holds no index for [${ubuntu_toolchain_r_ppa}] after refreshing the apt index"
+    missing_ppas=$(ppas_without_index)
+    [ -z "${missing_ppas}" ] || error "apt holds no index for [$(echo ${missing_ppas})] after refreshing the apt index"
     warning "refreshing the apt index failed - the sources that failed keep their previous index, so an installed major may not move to its newest build"
 fi
 
@@ -260,7 +362,7 @@ fi
 #   Answered here, above the version machinery, because it has no version to resolve:
 #       libstdc++6 and libgcc-s1 are one-per-system packages carrying no major in their name,
 #       so `--versions` selects nothing, and the "empty versions range" error would fire on a well-formed request.
-#   These are the two packages the image validation gate expects from this PPA,
+#   These are the two packages the image validation gate expects from these PPAs,
 #   so naming them here keeps that one fact in one place (scripts/checks/details/package-origins.sh).
 if [[ "${arg_mode}" == 'runtime' ]]; then
     log "installing the C++ runtime libraries ..."
@@ -288,7 +390,7 @@ if [ "$arg_versions" = 'all' ]; then
 elif [ "$arg_versions" = 'latest' ]; then
     gcc_versions=$(echo ${all_gcc_versions_available} | tr " " "\n" | tail -1)
 elif [ "$arg_versions" = 'latest-stable' ]; then
-    # The PPA's newest major can be a trunk snapshot (16-20260315-...) long after upstream released it.
+    # The newest major served can be a trunk snapshot (16-20260315-...) long after upstream released it.
     gcc_versions=$(release_majors "${all_gcc_versions_available}" candidate_gcc_version | tail -1)
 elif [[ "$arg_versions" =~  ^\>=[0-9]+$ ]]; then
     from_version=$(echo "${arg_versions}" | grep -oP '^>=\K([0-9])+$')
@@ -305,8 +407,8 @@ elif [ ! -z "$arg_versions" ]; then
     error "invalid value for argument version [${arg_versions}]"
 fi
 
-# Fatal here, unlike llvm.sh, which logs and exits 0: apt holds an index for the PPA, checked above,
-# so an empty range means the PPA serves nothing the request selects - `latest-stable` while it serves no release.
+# Fatal here, unlike llvm.sh, which logs and exits 0: apt holds an index for every selected PPA, checked above,
+# so an empty range means they serve nothing the request selects - `latest-stable` while they serve no release.
 if [ -z "$gcc_versions" ]; then
     error "empty request versions range, nothing to do. Available versions: [$(echo ${all_gcc_versions_available})], requested versions: [${arg_versions}]"
 fi
