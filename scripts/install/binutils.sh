@@ -293,31 +293,45 @@ fi
 if [ "${arg_targets}" = 'all' ]; then
     arg_targets=$(list_available_targets | tr '\n' ' ')
 fi
+# APT::Update::Error-Mode=any: by default a source that fails transiently is a W: line and exit status 0,
+#   and the packages it serves would then read as not offered below.
 run_with_retries "${max_attempts}" "refreshing the apt index" \
-    apt-get update -q -y -o Acquire::Retries=${max_attempts} \
+    apt-get update -q -y -o Acquire::Retries=${max_attempts} -o APT::Update::Error-Mode=any \
 || error "refreshing the apt index failed"
+
+# apt translates the `Candidate:` label.
+is_offered(){
+    LC_ALL=C apt-cache policy "$1" 2>/dev/null | grep -qE '^ +Candidate: [^(]'
+}
+
+# install_if_offered <package> - 0: installed, 1: apt offers no such package.
+#   A package apt offers and cannot install is fatal: skipping it would turn a failed download into a missing toolchain.
+install_if_offered(){
+    is_offered "$1" || return 1
+    log "installing [$1] ..."
+    run_with_retries "${max_attempts}" "installing [$1]" \
+        apt-get install -qq -y --no-install-recommends -o Acquire::Retries=${max_attempts} "$1" \
+    || error "installing [$1] failed"
+}
 
 for target in ${arg_targets}; do
 
     # Primary: the cross g++ transitively pulls the whole toolchain (binutils + libc + libgcc + libstdc++),
     #   so this single package makes C and C++ cross-compilation actually link,
     #   and Clang auto-detects the cross-GCC install, so `clang --target=${target}` works too.
-    if [[ ${arg_with_gcc} == 1 ]] && run "installing [g++-${target}]" \
-        apt-get install -qq -y --no-install-recommends -o Acquire::Retries=${max_attempts} "g++-${target}"; then
+    if [[ ${arg_with_gcc} == 1 ]] && install_if_offered "g++-${target}"; then
         log "[g++-${target}] installed - full cross toolchain (binutils + libc + libgcc + libstdc++)"
         continue
     fi
     if [[ ${arg_with_gcc} == 1 ]]; then
-        warning "[g++-${target}] unavailable, falling back to binutils + cross-libc only"
+        warning "[g++-${target}] not offered by apt, falling back to binutils + cross-libc only"
     fi
 
     # Fallback: bare cross binutils (+ cross libc, keyed off the Debian arch).
     #   Enough to compile to objects and inspect/strip; NOT to link a full executable (no target libgcc / libstdc++).
     pkg_binutils="binutils-${target}"
-    log "installing [${pkg_binutils}] ..."
-    run_with_retries "${max_attempts}" "installing [${pkg_binutils}]" \
-        apt-get install -qq -y --no-install-recommends -o Acquire::Retries=${max_attempts} "${pkg_binutils}" \
-        || warning "[${pkg_binutils}] not installed, skipping"
+    install_if_offered "${pkg_binutils}" \
+        || warning "[${pkg_binutils}] not offered by apt, skipping"
 
     debarch=$(triplet_to_deb_arch "${target}")
     if [ -z "${debarch}" ]; then
@@ -325,10 +339,8 @@ for target in ${arg_targets}; do
         continue
     fi
     pkg_libc="libc6-dev-${debarch}-cross"
-    log "installing [${pkg_libc}] ..."
-    run_with_retries "${max_attempts}" "installing [${pkg_libc}]" \
-        apt-get install -qq -y --no-install-recommends -o Acquire::Retries=${max_attempts} "${pkg_libc}" \
-        || warning "[${pkg_libc}] not installed, skipping"
+    install_if_offered "${pkg_libc}" \
+        || warning "[${pkg_libc}] not offered by apt, skipping"
 
 done
 

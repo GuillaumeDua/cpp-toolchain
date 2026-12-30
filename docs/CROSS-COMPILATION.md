@@ -74,7 +74,7 @@ g++ -mx32 main.cpp   # x32 - 32-bit pointers, 64-bit registers
 ```
 
 Installed by default, **best-effort**: multilib lags for brand-new GCC versions and does not exist on non-amd64 hosts, so an unavailable package is skipped with a log rather than failing the build.
-`gcc.sh` exposes `--multilib` (default on) and `-m` / `--minimalistic` (compilers only); an *explicit* `--multilib=yes` is honored strictly and fails hard if unavailable.
+`gcc.sh` exposes `--multilib` (default on) and `-m` / `--minimalistic` (compilers only); an *explicit* `--multilib=yes` is honored strictly and fails hard if unavailable, which is how the `amd64` images are built.
 
 ## See also
 

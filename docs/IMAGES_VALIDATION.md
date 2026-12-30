@@ -8,7 +8,7 @@ Multiple things can quietly take that away, and neither shows up as a failed bui
 | --- | --- |
 | [`Dockerfile`](../Dockerfile) - the snapshot realignment | `apt-get dist-upgrade --allow-downgrades` can hand a package back to the Ubuntu archive, replacing a PPA version with a much older one |
 | [`Dockerfile`](../Dockerfile) - the runtime cleanup | `apt-get purge --auto-remove` can take more than it was asked to |
-| [`scripts/install/binutils.sh`](../scripts/install/binutils.sh) | cross packages install best-effort: a package that does not install warns and the build still succeeds |
+| [`scripts/install/binutils.sh`](../scripts/install/binutils.sh) | a cross package `apt` does not offer is skipped with a warning, and the build still succeeds |
 | any stage installing an apt package over a registered command | `update-alternatives` records a link group and never looks at the path again, so a package shipping `/usr/bin/clang` has dpkg overwrite the link with no conflict and no warning |
 
 Without this gate, a `-cross` image that installed **zero** cross toolchains builds green and says nothing.
@@ -25,14 +25,14 @@ That is what catches a downgrade, with nothing to maintain:
 
 ```console
 $ apt-cache policy libstdc++6
-  Installed: 16-20260315-1ubuntu1~24~ppa1
- *** 16-20260315-1ubuntu1~24~ppa1 500
-        500 https://ppa.launchpadcontent.net/ubuntu-toolchain-r/test/ubuntu noble/main amd64
-     14.2.0-4ubuntu2~24.04.1 500                     <-- what the archive would give instead
-        500 http://archive.ubuntu.com/ubuntu noble-updates/main amd64
+  Installed: 16.2.0-9ubuntu1~26.04
+ *** 16.2.0-9ubuntu1~26.04 500
+          1 https://ppa.launchpadcontent.net/ubuntu-toolchain-r/ppa/ubuntu resolute/main amd64
+     16-20260322-1ubuntu1.1 500                      <-- what the archive would give instead
+        500 https://snapshot.ubuntu.com/ubuntu/20261225T000000Z resolute-updates/main amd64
 ```
 
-Letting the archive win here swaps the PPA's libstdc++ for the archive's much older one in `runtime`, silently, while `build` still compiles against the newer one.
+Letting the archive win here swaps the PPA's libstdc++ for the archive's older one, a pre-release snapshot, in `runtime`, silently, while `build` still compiles against the newer one.
 
 ### Rule 2 - What is installed is discovered, not declared
 
@@ -107,15 +107,18 @@ flowchart TD
         compile["cxx-runtime.sh compile"]
         libstdcxx["/validate/libstdcxx<br/>g++-N, clang++-N"]
         libcxx["/validate/libcxx<br/>clang++-N -stdlib=libc++"]
+        m32["/validate/m32<br/>g++-N -m32"]
         cross["/validate/cross<br/>&lt;triplet&gt;-g++"]
         inspect["cxx-runtime.sh inspect<br/>readelf -d: the expected runtime is NEEDED"]
         record["cxx-stdlib-parity.sh record<br/>/validate/stdlib.expected"]
 
         compile --> libstdcxx
         compile --> libcxx
+        compile --> m32
         compile --> cross
         libstdcxx --> inspect
         libcxx --> inspect
+        m32 --> inspect
         cross --> inspect
     end
 
@@ -140,9 +143,10 @@ It is deliberately trivial and deliberately C++98-clean: its job is not to exerc
 | --- | --- | --- | --- |
 | `libstdcxx/` | `g++-N` and `clang++-N`, native | `build` | **`runtime`** |
 | `libcxx/` | `clang++-N -stdlib=libc++`, native | `build` | **`runtime`** |
+| `m32/` | `g++-N -m32`, for the majors `GCC_VERSIONS` names, `amd64` only | `build` | nowhere: `runtime` has no 32-bit libraries |
 | `cross/` | `<triplet>-g++`, foreign architecture | `build` | nowhere yet |
 
-Each tree is named after the **standard library its binaries link**, not after the compiler that produced them: what has to be present at run time is the library, and one tree can hold both compilers.
+`libstdcxx/` and `libcxx/` are named after the **standard library their binaries link**, not after the compiler that produced them: what has to be present at run time is the library, and one tree can hold both compilers.
 That is why `clang++` appears twice - left alone it links libstdc++, GCC's being the Linux default, so libc++ is reached only through an explicit `-stdlib=libc++`.
 
 The name is then the expectation, checked in the `NEEDED` entry `inspect` reads and in the `stdlib=` line the payload prints.
@@ -324,6 +328,7 @@ Each fault below must turn the corresponding check red:
 | --- | --- |
 | `apt-get install -y --allow-downgrades libstdc++6=<archive version>` in `runtime` | the origin check, then parity on `GLIBCXX_`, then `run` |
 | `apt-get purge -y libstdc++-15-dev` in `build` | `compile` |
+| `rm /usr/include/asm`, or `apt-get purge -y g++-15-multilib lib32stdc++-15-dev`, in `build` | `compile`, on the `m32/` binaries |
 | add `-static` to the compile line | `inspect`, with no C++ runtime in `NEEDED` |
 | remove a triplet from `binutils.sh` | `inspect`, on the cross binaries |
 | drop `libc++1` from `llvm.sh`'s `runtime_libraries_for` | the origin check, then parity, then `run /validate/libcxx` |
@@ -341,9 +346,9 @@ Each fault below must turn the corresponding check red:
 - **Cross binaries are linked and inspected, never executed.**  
   `runtime` is x86-64 only; running foreign binaries needs QEMU and a multi-platform `runtime` (see issue #33).
   Linking already proves the cross libc and libstdc++ survived.
-- **The secondary ABIs, `-m32` and `-mx32`.**  
-  `build` carries `lib32stdc++6` and `libx32stdc++6` through `gcc.sh --multilib`; `runtime` carries neither, and nothing here compiles a 32-bit payload to notice.
-  Closing that means a `--multilib` runtime and a `-m32` arm in `compile` - a different axis from the one this gate covers, which is the standard library rather than the ABI it was built for.
+- **`-mx32`, and running what `-m32` builds.**  
+  `build` carries `lib32stdc++6` and `libx32stdc++6` through `gcc.sh --multilib`; `runtime` carries neither, so `-m32` binaries are linked and inspected only.
+  Running them means a `--multilib` runtime.
 - **`dev`, for the command check.**  
   `static-analysis` and `documentation` have a gate stage each; `dev` cannot get one without displacing it as the last stage in the file, which is what makes a bare `docker build .` build it.
   It inherits `static-analysis` already checked, and installs nothing that depends on a compiler, so what stays unguarded is a future package there that does.

@@ -1,0 +1,12 @@
+Explanation: Limits this PPA to the packages built from a gcc-<major> source.
+Explanation: The first record that matches a package wins, so this one has to precede the wildcard.
+Explanation: `:any` keeps the i386 runtime libraries in step with the native ones, as multiarch requires.
+Package: src:/^gcc-[0-9]+$/:any
+Pin: release o=LP-PPA-ubuntu-toolchain-r
+Pin-Priority: 500
+
+Explanation: Rebuilds of the system Python and of LLVM, versioned above the Ubuntu archive's, are what an unrelated `apt upgrade` would install.
+Explanation: Priority 1 leaves a package installable where nothing else provides it.
+Package: *
+Pin: release o=LP-PPA-ubuntu-toolchain-r
+Pin-Priority: 1

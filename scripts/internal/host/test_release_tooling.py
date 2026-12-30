@@ -24,6 +24,7 @@ import contextlib
 import io
 import json
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -954,6 +955,58 @@ warn(){
         compose_standalone.calls = lambda *_: set()
         with self.assertRaises(SystemExit):
             self.compose('die "x"')
+
+
+class ComposeAptFiles(unittest.TestCase):
+    """The apt/ files a composed script answers for, run rather than read."""
+
+    INSTALL = HERE.parent.parent / "install"
+
+    def answer(self, script, name):
+        """What apt_file prints for `name` once `script` is composed, or None when it refuses."""
+        composed = compose_standalone.compose(script.read_text(encoding="utf-8"),
+                                              compose_standalone.apt_files_of(script))
+        body = dict(compose_standalone.declarations(composed))["apt_file"]
+        result = subprocess.run(["bash", "-c", f'{body}\napt_file "$1"', "probe", name],
+                                capture_output=True, text=True)
+        return result.stdout if result.returncode == 0 else None
+
+    def test_every_file_comes_out_as_it_went_in(self):
+        script = self.INSTALL / "gcc.sh"
+        files = compose_standalone.apt_files_of(script)
+        self.assertTrue(files)
+        for path in files:
+            with self.subTest(file=path.name):
+                self.assertEqual(self.answer(script, path.name), path.read_text(encoding="utf-8"))
+
+    def test_an_unknown_name_is_refused(self):
+        self.assertIsNone(self.answer(self.INSTALL / "gcc.sh", "absent.sources"))
+
+    def test_a_script_with_no_file_of_its_own_is_refused(self):
+        script = self.INSTALL / "gcc.sh"
+        with self.assertRaises(SystemExit) as refusal:
+            compose_standalone.compose(script.read_text(encoding="utf-8"))
+        self.assertIn("apt_file()", str(refusal.exception))
+
+    def test_only_the_files_named_for_the_script_are_picked(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            (root / "apt").mkdir()
+            for name in ("gcc.asc", "gcc-ppa.sources", "gccgo.asc", "llvm.asc"):
+                (root / "apt" / name).touch()
+            self.assertEqual([path.name for path in compose_standalone.apt_files_of(root / "gcc.sh")],
+                             ["gcc-ppa.sources", "gcc.asc"])
+
+    def test_every_source_names_a_key_that_ships_and_has_its_pinning_rules(self):
+        # The path in Signed-By is where install_apt_source writes the key.
+        # The origin a rule matches is not checked: only the repository states it.
+        for source in sorted((self.INSTALL / "apt").glob("*.sources")):
+            with self.subTest(source=source.name):
+                key = re.search(r"^Signed-By: /etc/apt/keyrings/toolchain-(\S+)$",
+                                source.read_text(encoding="utf-8"), re.M)
+                self.assertIsNotNone(key)
+                self.assertTrue((source.parent / key.group(1)).is_file())
+                self.assertTrue(source.with_suffix(".pref").is_file())
 
 
 class ComposeAll(unittest.TestCase):
