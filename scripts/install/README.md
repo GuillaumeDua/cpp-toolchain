@@ -51,7 +51,7 @@ A pin therefore stays free of the suffix, which differs per Ubuntu release (`ubu
 sudo ./gcc.sh [options]
 ```
 
-Installs one or more GCC versions from the `ubuntu-toolchain-r/test` PPA (added automatically if missing), sets up `update-alternatives` for `gcc`/`g++`/`gcov`/`gcov-tool`, and (by default) installs the matching `-multilib` packages.
+Installs one or more GCC versions from the Ubuntu toolchain team's PPAs, sets up `update-alternatives` for `gcc`/`g++`/`gcov`/`gcov-tool`, and (by default) installs the matching `-multilib` packages.
 
 | Option                   | Type    | Default         | Description                                                                                              |
 | ------------------------ | ------- | --------------- | -------------------------------------------------------------------------------------------------------- |
@@ -73,19 +73,28 @@ Installs one or more GCC versions from the `ubuntu-toolchain-r/test` PPA (added 
 | `full`         | the above plus `gcc-<N>-multilib` / `g++-<N>-multilib`                  |
 
 `runtime` takes no `--versions`: `libstdc++6` and `libgcc-s1` carry no major in their name, one install serves every compiler, and there is nothing for a version selector to choose between.
-It is what the [Dockerfile](../../Dockerfile)'s `runtime` stage installs, and it names the two packages the [validation gate](../../docs/IMAGES_VALIDATION.md) expects from this PPA - so that expectation is written down once rather than in both places.
+It is what the [Dockerfile](../../Dockerfile)'s `runtime` stage installs, and it names the two packages the [validation gate](../../docs/IMAGES_VALIDATION.md) expects from these PPAs - so that expectation is written down once rather than in both places.
 
 Boolean values accept `y|yes|1|true` / `n|no|0|false` (case-insensitive).
 
-**`latest-stable` is the newest major the PPA serves as a release.**  
-The PPA can serve a major as a dated trunk snapshot (`16-20260315-1ubuntu1~24~ppa1`, which reports itself as `16.0.1 (experimental)`) long after upstream released it; `latest` picks that one, `latest-stable` skips it.
+**Two PPAs are checked**: [`ubuntu-toolchain-r/ppa`](https://launchpad.net/~ubuntu-toolchain-r/+archive/ubuntu/ppa) and [`ubuntu-toolchain-r/test`](https://launchpad.net/~ubuntu-toolchain-r/+archive/ubuntu/test).  
+Which majors each one serves depends on the Ubuntu release, so the script registers those that serve GCC for the host's, and `apt` installs the highest version among them.  
+It stops when neither does, or when one cannot be reached to find out: the distribution's own, older GCC would be installed instead.
+
+**A PPA the script registers provides GCC only.**  
+`ubuntu-toolchain-r/ppa` also carries newer builds of the system Python and of LLVM, which `apt upgrade` would otherwise install.
+A file in `/etc/apt/preferences.d/`, named `<owner>-<name>-gcc-only`, prevents it.
+A PPA that was already registered is left as it is.
+
+**`latest-stable` is the newest major the PPAs serve as a release.**  
+A PPA can serve a major as a dated trunk snapshot (`16-20260315-1ubuntu1~24~ppa1`, which reports itself as `16.0.1 (experimental)`) long after upstream released it; `latest` picks that one, `latest-stable` skips it.
 
 **Re-running upgrades.**  
-Every run refreshes the apt index, so naming a major that is already installed moves it to the build the PPA serves now, `16.1` to `16.2` for instance.  
-A refresh that fails, for this PPA or any other source, is a warning; apt holding no index for the PPA after the refresh is an error, whatever the refresh returned.
+Every run refreshes the apt index, so naming a major that is already installed moves it to the build the PPAs serve now, `16.1` to `16.2` for instance.  
+A refresh that fails, for any source, is a warning; apt holding no index for a PPA it needs after the refresh is an error, whatever the refresh returned.
 
 **Snapshots are installed with a warning**, which names every package built from one.  
-That includes the runtime libraries - `libstdc++6`, `libgcc-s1`, `libasan8`, their `lib32` / `libx32` builds - which are one package each per system and come from the newest GCC the PPA carries, whichever majors are installed.
+That includes the runtime libraries - `libstdc++6`, `libgcc-s1`, `libasan8`, their `lib32` / `libx32` builds - which are one package each per system and come from the newest GCC the PPAs carry, whichever majors are installed.
 A snapshot runtime still runs what an older `g++` compiled, but it is unreleased code.
 
 **Multilib is best-effort by default**: the packages lag for brand-new GCC versions and do not exist on non-`amd64` hosts, so an unavailable one is skipped with a warning.  

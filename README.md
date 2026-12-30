@@ -134,8 +134,8 @@ Every other stage must be named explicitly.
 
 Every release note lists the versions that release pins - compilers, build systems, dependency managers, documentation tooling - beside what the images resolved them to, what moved since the previous release, and the pull requests merged in between.  
 A pin is what the image **requests**, which is not always what it carries.
-`GCC` and `Clang` pin a **major** and install from rolling apt sources (`ppa:ubuntu-toolchain-r/test` and `apt.llvm.org`), so two builds of the same commit weeks apart can carry different patch releases of the same compiler major.  
-`ubuntu:24.04` is a rolling tag that resolves to whichever point release is current, and the Ubuntu archive behind it is pinned by `UBUNTU_SNAPSHOT`; the rest pins an upstream version.
+`GCC` and `Clang` pin a **major** and install from rolling apt sources (the [toolchain PPAs](scripts/install/README.md#gccsh) and `apt.llvm.org`), so two builds of the same commit weeks apart can carry different patch releases of the same compiler major.  
+`ubuntu:26.04` is a rolling tag that resolves to whichever point release is current, and the Ubuntu archive behind it is pinned by `UBUNTU_SNAPSHOT`; the rest pins an upstream version.
 The standard libraries carry no pin at all, so they get a table of their own, with the full version of the package that installed each one and the ABI levels a binary is linked against.
 > [!NOTE]
 > **On host architecture**:
@@ -200,8 +200,8 @@ That has two consequences worth knowing:
 > **On reproducibility**
 >
 > Two builds of the same commit install the same distro package set, frozen by the archive snapshot, and the same exactly-pinned tools.  
-> They do **not** produce the same image: GCC and Clang pin a major, so each build takes whatever patch level the PPA and `apt.llvm.org` serve that day.  
-> GCC's runtime libraries (`libstdc++6`, `libgcc-s1`, ...) follow no pin at all: the PPA builds them from the newest GCC it carries, which can be a trunk snapshot of a later major - see [Images validation](docs/IMAGES_VALIDATION.md).  
+> They do **not** produce the same image: GCC and Clang pin a major, so each build takes whatever patch level the PPAs and `apt.llvm.org` serve that day.  
+> GCC's runtime libraries (`libstdc++6`, `libgcc-s1`, ...) follow no pin at all: the PPAs build them from the newest GCC they carry, which can be a trunk snapshot of a later major - see [Images validation](docs/IMAGES_VALIDATION.md).  
 > Rebuilding a *years-old* tag is weaker still: those repositories keep no superseded versions.  
 > The published image is the durable artifact, not the ability to recreate it.
 
