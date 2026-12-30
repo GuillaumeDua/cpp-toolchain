@@ -73,7 +73,7 @@ base=https://github.com/GuillaumeDua/cpp-toolchain/releases/download/v1.4
 > [!NOTE]
 > The file in this repository is not the file you download.
 > Here, each script sources its shared helpers from [lib/shared.sh](lib/shared.sh), so a helper is written once.
-> The published copy carries them inlined, which is what makes it runnable on its own - see [internal/host/compose_standalone.py](internal/host/compose_standalone.py).
+> The published copy carries them inlined, along with the apt repository files its script reads, which is what makes it runnable on its own - see [internal/host/compose_standalone.py](internal/host/compose_standalone.py).
 > Fetching `scripts/install/gcc.sh` out of the repository gets you a script that cannot find its helpers.
 
 The `Internal` rows are not published at all.

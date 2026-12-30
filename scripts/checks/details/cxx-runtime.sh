@@ -26,16 +26,17 @@ label(){
 }
 
 # Which implementation a tree is compiled against, from the tree it is compiled into.
-#   Each tree is named after the standard library it holds, spelled the way the rest of the repository does:
+#   Each native tree is named after the standard library it holds, spelled the way the rest of the repository does:
 #   a directory carrying `+` is awkward wherever a path is globbed or handed to COPY.
 #   The directory is also what `label` reports, so a binary landing in the wrong tree fails both passes.
+#   `m32/` holds the 32-bit build of the same libstdc++.
 #   `cross/` answers nothing:
 #       it is linked and inspected, never run, and its libstdc++ is the target's rather than this image's.
 expected_stdlib_for(){
     case "$(basename -- "$1")" in
-        libstdcxx ) echo 'libstdc++' ;;
-        libcxx )    echo 'libc++' ;;
-        * )         echo '' ;;
+        libstdcxx | m32 ) echo 'libstdc++' ;;
+        libcxx )          echo 'libc++' ;;
+        * )               echo '' ;;
     esac
 }
 
@@ -140,6 +141,19 @@ do_compile(){
         compile_for_compiler "clang++-${major}" "${root}/libstdcxx"
         compile_for_compiler "clang++-${major}" "${root}/libcxx" '-stdlib=libc++'
     done
+
+    # The majors the build argument names, not every installed one:
+    #   the distribution's own GCC comes with build-essential, without its multilib packages.
+    # No build argument means a checkout rather than an image, where nothing promises multilib.
+    if [ -n "${GCC_VERSIONS:-}" ] && [ "$(host_architecture)" = 'amd64' ]; then
+        local multilib_majors
+        mapfile -t multilib_majors < <(bash "${install_scripts_dir}/gcc.sh" --list-installed --versions="${GCC_VERSIONS}")
+        [ "${#multilib_majors[@]}" -gt 0 ] \
+          || fail "no installed GCC matches GCC_VERSIONS=[${GCC_VERSIONS}], so -m32 was not checked"
+        for major in "${multilib_majors[@]}"; do
+            compile_for_compiler "g++-${major}" "${root}/m32" '-m32'
+        done
+    fi
 
     # The build argument may name an alias such as `common`, so binutils.sh resolves it.
     # Still the build argument rather than what is installed:

@@ -1,0 +1,5 @@
+Types: deb
+URIs: https://ppa.launchpadcontent.net/ubuntu-toolchain-r/ppa/ubuntu
+Suites: @CODENAME@
+Components: main
+Signed-By: /etc/apt/keyrings/toolchain-gcc.asc

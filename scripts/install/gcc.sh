@@ -223,13 +223,18 @@ log "arguments - mode:           [${arg_mode}]"
 
 # --- toolchain PPAs ---
 
-# Launchpad PPAs, as <owner>/<name>.
+# Launchpad PPAs, each described by apt/<name>.sources and apt/<name>.pref beside this script.
 #   Each serves its own majors, and which ones differs per codename.
 #   apt resolves a major served by several to its highest version, so the order carries no meaning.
-gcc_ppas=(
-    ubuntu-toolchain-r/ppa
-    ubuntu-toolchain-r/test
+gcc_apt_sources=(
+    gcc-ppa
+    gcc-test
 )
+
+# The repository URL in apt/<name>.sources.
+apt_source_uri(){
+    apt_file "$1.sources" | sed -n 's/^URIs: //p'
+}
 
 # The codename of the Ubuntu release, or of the one a derivative is built on.
 ubuntu_codename(){
@@ -249,14 +254,14 @@ download_unless_not_found(){
     return 1
 }
 
-# ppa_serves_gcc <ppa> <codename> - 0: yes, 1: no, 2: could not be determined.
+# ppa_serves_gcc <uri> <codename> - 0: yes, 1: no, 2: could not be determined.
 ppa_serves_gcc(){
-    local ppa="$1" codename="$2"
+    local uri="$1" codename="$2"
     local directory index status=1
 
-    index="https://ppa.launchpadcontent.net/${ppa}/ubuntu/dists/${codename}/main/binary-$(host_architecture)/Packages.gz"
+    index="${uri}/dists/${codename}/main/binary-$(host_architecture)/Packages.gz"
     directory=$(mktemp -d)
-    if ! run_with_retries "${max_attempts}" "reading the index of ppa [${ppa}]" \
+    if ! run_with_retries "${max_attempts}" "reading the index of ppa [${uri}]" \
             download_unless_not_found "${index}" "${directory}/Packages.gz"
     then
         status=2
@@ -269,68 +274,55 @@ ppa_serves_gcc(){
     return "${status}"
 }
 
-is_ppa_registered(){
-    grep -rqF "$1/ubuntu" /etc/apt/sources.list /etc/apt/sources.list.d/ 2>/dev/null
+# The part of a PPA's URL that does not change with its host: a PPA registered long ago can name ppa.launchpad.net.
+ppa_path(){
+    echo "${1#https://ppa.launchpadcontent.net}"
 }
 
-# Limits a PPA to the packages built from a gcc-<major> source.
-#   ubuntu-toolchain-r/ppa also carries rebuilds of the system Python and of LLVM, versioned above the Ubuntu archive's,
-#   which an unrelated `apt upgrade` would install.
-#   Priority 1 leaves those installable where nothing else provides them.
-# The first record that matches a package wins, so the gcc one has to precede the wildcard.
-# `:any` keeps the i386 runtime libraries in step with the native ones, as multiarch requires.
-pin_ppa_to_gcc(){
-    local ppa="$1"
-    # Launchpad leaves the name out of the origin of a PPA called `ppa`.
-    local origin="LP-PPA-${ppa/\//-}"
-    origin="${origin%-ppa}"
-
-    cat > "/etc/apt/preferences.d/${ppa/\//-}-gcc-only" <<EOF
-Package: src:/^gcc-[0-9]+\$/:any
-Pin: release o=${origin}
-Pin-Priority: 500
-
-Package: *
-Pin: release o=${origin}
-Pin-Priority: 1
-EOF
+# Whether a file other than the one this script writes registers the PPA.
+is_ppa_registered_elsewhere(){
+    local name="$1" uri="$2"
+    grep -rqF --exclude="toolchain-${name}.sources" "$(ppa_path "${uri}")" \
+        /etc/apt/sources.list /etc/apt/sources.list.d/ 2>/dev/null
 }
 
 # A PPA registered by other means keeps the priorities its owner gave it.
+#   Registering it twice is also an error to apt, which refuses one repository signed by two different keyrings.
 register_ppa(){
-    local ppa="$1"
+    local name="$1" uri="$2"
 
-    is_ppa_registered "${ppa}" && return 0
-    log "adding ppa: [${ppa}] ..."
-    pin_ppa_to_gcc "${ppa}" || error "restricting ppa [${ppa}] to GCC failed"
-    run_with_retries "${max_attempts}" "adding ppa [${ppa}]" \
-        add-apt-repository -y --no-update "ppa:${ppa}" \
-    || error "adding ppa [${ppa}] failed"
+    is_ppa_registered_elsewhere "${name}" "${uri}" && return 0
+    log "adding ppa: [${uri}] ..."
+    install_apt_preferences "${name}.pref" \
+        || error "restricting ppa [${uri}] to GCC failed"
+    install_apt_source "${name}.sources" gcc.asc "${codename}" \
+        || error "adding ppa [${uri}] failed"
 }
 
 has_ppa_index(){
-    LC_ALL=C apt-cache policy 2>/dev/null | grep -qF "/$1/ubuntu "
+    LC_ALL=C apt-cache policy 2>/dev/null | grep -qF "$(ppa_path "$1") "
 }
 
 # Without one of these PPAs the distribution's own gcc is the only candidate,
 #   so an unknown answer is fatal: carrying on could install an older compiler than the one the PPA serves.
 codename=$(ubuntu_codename)
+checked_ppas=()
 selected_ppas=()
-for ppa in "${gcc_ppas[@]}"; do
+for name in "${gcc_apt_sources[@]}"; do
+    uri=$(apt_source_uri "${name}")
+    [ -n "${uri}" ] || error "no repository URL in [${name}.sources]"
+    checked_ppas+=("${uri}")
     ppa_status=0
-    ppa_serves_gcc "${ppa}" "${codename}" || ppa_status=$?
+    ppa_serves_gcc "${uri}" "${codename}" || ppa_status=$?
     case "${ppa_status}" in
-        0 ) selected_ppas+=("${ppa}") ;;
-        1 ) log "ppa [${ppa}] serves no GCC for [${codename}], skipping" ;;
-        * ) error "cannot tell whether ppa [${ppa}] serves GCC for [${codename}]" ;;
+        0 ) selected_ppas+=("${uri}")
+            register_ppa "${name}" "${uri}" ;;
+        1 ) log "ppa [${uri}] serves no GCC for [${codename}], skipping" ;;
+        * ) error "cannot tell whether ppa [${uri}] serves GCC for [${codename}]" ;;
     esac
 done
 [ ${#selected_ppas[@]} -gt 0 ] \
-    || error "no PPA serves GCC for [${codename}] on [$(host_architecture)]. PPAs checked: [${gcc_ppas[*]}]"
-
-for ppa in "${selected_ppas[@]}"; do
-    register_ppa "${ppa}"
-done
+    || error "no PPA serves GCC for [${codename}] on [$(host_architecture)]. PPAs checked: [${checked_ppas[*]}]"
 
 # Refreshed on every run, not only when a PPA was just added:
 #   re-running for an installed major is how it moves to the build the PPAs serve now,
@@ -424,6 +416,13 @@ fi
 
 log "GCC version(s) to be installed: [${gcc_versions}]"
 
+# The kernel headers sit in a per-architecture directory that -m32 and -mx32 do not search,
+#   so any header that reaches <asm/...>, <iostream> included, fails to compile there.
+#   Debian's `gcc-multilib` ships this link, and conflicts with every cross compiler binutils.sh installs.
+link_asm_headers(){
+    [ -e /usr/include/asm ] || ln -sfn "$("gcc-$1" -print-multiarch)/asm" /usr/include/asm
+}
+
 # --- installations ---
 mapfile -t gcc_versions_to_install < <(echo -n "$gcc_versions")
 
@@ -449,6 +448,8 @@ for version in "${gcc_versions_to_install[@]}"; do
                 error "multilib for [${version}] explicitly requested (--multilib) but not available"
             fi
             warning "multilib for [${version}] not available, skipping"
+        else
+            link_asm_headers "${version}" || error "linking /usr/include/asm for multilib failed"
         fi
     fi
     # NOTE: no cross-target alternative is registered here.

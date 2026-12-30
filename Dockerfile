@@ -205,6 +205,7 @@ ARG TOOLCHAIN_TMP_DIR
 COPY ./scripts/lib/shared.sh ${TOOLCHAIN_TMP_DIR}/lib/shared.sh
 
 COPY ./scripts/install/gcc.sh  ${TOOLCHAIN_TMP_DIR}/scripts/gcc.sh
+COPY ./scripts/install/apt/gcc* ${TOOLCHAIN_TMP_DIR}/scripts/apt/
 COPY ./scripts/install/llvm.sh ${TOOLCHAIN_TMP_DIR}/scripts/llvm.sh
 WORKDIR ${TOOLCHAIN_TMP_DIR}
 ARG LLVM_VERSIONS
@@ -331,8 +332,11 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 # C++ toolchain: GNU/GCC
 #   The apt-get update below fails the build when any source fails to refresh; gcc.sh's own refresh does not.
 #   gcc.sh only needs its PPA to have an index, and the lists were wiped above,
-#   so a failed Ubuntu archive would leave no index for libc6-dev-i386, and gcc-<N>-multilib would be skipped with a warning.
+#   so a failed Ubuntu archive would leave no index for libc6-dev-i386, which gcc-<N>-multilib depends on.
+#   Multilib is requested explicitly on amd64, the only architecture here that has it:
+#   gcc.sh skips a default request it cannot serve, and a download that fails once would publish an image without -m32.
 COPY ./scripts/install/gcc.sh ${TOOLCHAIN_TMP_DIR}/scripts/gcc.sh
+COPY ./scripts/install/apt/gcc* ${TOOLCHAIN_TMP_DIR}/scripts/apt/
 WORKDIR ${TOOLCHAIN_TMP_DIR}
 ARG GCC_VERSIONS
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
@@ -340,7 +344,8 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     && script_path=${TOOLCHAIN_TMP_DIR}/scripts/gcc.sh                        \
     && echo -e "[C++ toolchain] Installing GCC_VERSIONS=[$GCC_VERSIONS] ..."  \
     && chmod +x ${script_path}                                               \
-    && ${script_path} --silent=yes --alias=yes --versions="$GCC_VERSIONS"
+    && multilib=$([[ "$(dpkg --print-architecture)" == amd64 ]] && echo yes || echo no) \
+    && ${script_path} --silent=yes --alias=yes --multilib=${multilib} --versions="$GCC_VERSIONS"
 
 # C++ toolchain: LLVM/Clang (https://apt.llvm.org/)
 #   `--mode=minimalistic`: the compilers and their runtimes (libc++, sanitizers, OpenMP), nothing else.
@@ -416,7 +421,7 @@ ARG BINUTILS_TARGETS
 COPY ./scripts/ /opt/cpp-toolchain-scripts/
 COPY ./test/cxx_runtime.cpp /opt/cpp-toolchain-scripts/checks/details/
 # This stage compiles and inspects; it executes nothing.
-#   Every tree it produces is either run in `runtime`, the only place that proves anything, or not runnable (`cross`).
+#   Every tree it produces is either run in `runtime`, the only place that proves anything, or not runnable there (`cross`, `m32`).
 #   It leaves the standard libraries it compiled against behind,
 #   so the stage that runs the binaries can name the missing library rather than only an unresolved symbol.
 RUN apt-get update -qqy --error-on=any                                                                      \
@@ -600,7 +605,9 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
         gdb                                                 \
         subversion                                          \
         nano vim                                            \
-        docker-compose jq ripgrep                           \
+        docker-compose-v2 jq ripgrep                        \
+    # The package ships Compose as a docker CLI plugin, and this image has no docker CLI. The plugin also runs on its own.
+    && ln -s /usr/libexec/docker/cli-plugins/docker-compose /usr/local/bin/docker-compose \
     && rm -rf /var/lib/apt/lists/*
 
 # Documentation: Doxygen pre-built binary, for the same reason graphviz is installed above.

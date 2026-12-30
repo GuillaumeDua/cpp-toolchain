@@ -241,6 +241,39 @@ warn_on_gcc_snapshots(){
     done
 }
 
+# apt_file <name> - prints a file of the apt/ directory beside the calling script.
+#   compose_standalone.py replaces this body with one that carries the files, so a caller reads them through here only.
+apt_file(){
+    cat -- "$(dirname -- "$(readlink -f -- "$0")")/apt/$1"
+}
+
+# install_apt_source <name> <key> <codename> - registers the repository <name> describes, signed by <key>.
+#   Both land under /etc/apt prefixed with `toolchain-`, the path the `Signed-By` in <name> has to spell.
+#   The key is a file of its own: apt before 2.3.10 - focal has 2.0 - does not read one embedded in `Signed-By`.
+install_apt_source(){
+    local name="$1" key="$2" codename="$3"
+    local content
+
+    install -d -m 0755 /etc/apt/keyrings || return 1
+    content=$(apt_file "${key}") || return 1
+    write_apt_file "/etc/apt/keyrings/toolchain-${key}" "${content}" || return 1
+    content=$(apt_file "${name}") || return 1
+    write_apt_file "/etc/apt/sources.list.d/toolchain-${name}" "${content//@CODENAME@/${codename}}"
+}
+
+# install_apt_preferences <name> - installs the pinning rules <name> holds.
+install_apt_preferences(){
+    local content
+
+    content=$(apt_file "$1") || return 1
+    write_apt_file "/etc/apt/preferences.d/toolchain-$1" "${content}"
+}
+
+# Readable by all whatever the umask: apt drops to an unprivileged user to verify an index.
+write_apt_file(){
+    printf '%s\n' "$2" > "$1" && chmod 0644 "$1"
+}
+
 # binutils reads the SONAME straight out of the ELF. A runtime image ships none of it, so the name
 # up to the major stands in - an approximation, whose limits scripts/checks/README.md states.
 soname_of(){

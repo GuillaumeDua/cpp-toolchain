@@ -83,8 +83,11 @@ It stops when neither does, or when one cannot be reached to find out: the distr
 
 **A PPA the script registers provides GCC only.**  
 `ubuntu-toolchain-r/ppa` also carries newer builds of the system Python and of LLVM, which `apt upgrade` would otherwise install.
-A file in `/etc/apt/preferences.d/`, named `<owner>-<name>-gcc-only`, prevents it.
+A file in `/etc/apt/preferences.d/`, `toolchain-gcc-ppa.pref` or `toolchain-gcc-test.pref`, prevents it.
 A PPA that was already registered is left as it is.
+
+The PPAs, their pinning rules and their signing key are the `gcc*` files of [apt/](apt/), which the script installs under `/etc/apt/` with a `toolchain-` prefix; the published copy carries them inside.  
+The only package it needs beforehand is `ca-certificates`.
 
 **`latest-stable` is the newest major the PPAs serve as a release.**  
 A PPA can serve a major as a dated trunk snapshot (`16-20260315-1ubuntu1~24~ppa1`, which reports itself as `16.0.1 (experimental)`) long after upstream released it; `latest` picks that one, `latest-stable` skips it.
@@ -98,7 +101,8 @@ That includes the runtime libraries - `libstdc++6`, `libgcc-s1`, `libasan8`, the
 A snapshot runtime still runs what an older `g++` compiled, but it is unreleased code.
 
 **Multilib is best-effort by default**: the packages lag for brand-new GCC versions and do not exist on non-`amd64` hosts, so an unavailable one is skipped with a warning.  
-An *explicit* `--multilib=yes` is honored strictly and fails hard instead - the default resolution is resilient, an explicit request is not silently ignored.
+An *explicit* `--multilib=yes` is honored strictly and fails hard instead - the default resolution is resilient, an explicit request is not silently ignored.  
+Multilib also links `/usr/include/asm` when it is absent, without which `-m32` and `-mx32` compile no program that includes `<iostream>`.
 
 **Example**: install the two latest available versions:
 
@@ -236,7 +240,8 @@ This fallback is compiler-agnostic - the bare binutils serve any toolchain emitt
 
 Boolean values accept `y|yes|1|true` / `n|no|0|false` (case-insensitive).
 
-Each target is installed **best-effort** - availability is host/arch dependent, so an unavailable package is skipped with a warning rather than failing the run.  
+Availability is host/arch dependent, so a package `apt` does not offer is skipped with a warning.
+One it offers and cannot install, after a failed download for instance, fails the run.  
 **25 of 32** targets have a cross-`g++`; the 7 without one (`ia64`, `hppa64`, `loongarch64`, and the four mips-`n32` variants) automatically use the binutils + libc fallback.
 
 **CPU, FPU and ABI variants are encoded in the triplet** - there is no separate switch:
