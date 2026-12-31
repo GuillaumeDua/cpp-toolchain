@@ -235,7 +235,7 @@ document.addEventListener('DOMContentLoaded',() => { initNavTree('install-script
 <h1 class="doxsection"><a class="anchor" id="gccsh"></a>
 <span class="tt">gcc.sh</span></h1>
 <div class="fragment"><div class="line">sudo ./gcc.sh [options]</div>
-</div><!-- fragment --><p>Installs one or more GCC versions from the <span class="tt">ubuntu-toolchain-r/test</span> PPA (added automatically if missing), sets up <span class="tt">update-alternatives</span> for <span class="tt">gcc</span>/<span class="tt">g++</span>/<span class="tt">gcov</span>/<span class="tt">gcov-tool</span>, and (by default) installs the matching <span class="tt">-multilib</span> packages.</p>
+</div><!-- fragment --><p>Installs one or more GCC versions from the Ubuntu toolchain team's PPAs, sets up <span class="tt">update-alternatives</span> for <span class="tt">gcc</span>/<span class="tt">g++</span>/<span class="tt">gcov</span>/<span class="tt">gcov-tool</span>, and (by default) installs the matching <span class="tt">-multilib</span> packages.</p>
 <table class="markdownTable">
 <tr class="markdownTableHead">
 <th class="markdownTableHeadNone">Option  </th><th class="markdownTableHeadNone">Type  </th><th class="markdownTableHeadNone">Default  </th><th class="markdownTableHeadNone">Description  </th></tr>
@@ -270,17 +270,32 @@ document.addEventListener('DOMContentLoaded',() => { initNavTree('install-script
 <tr class="markdownTableRowOdd">
 <td class="markdownTableBodyNone"><span class="tt">full</span>  </td><td class="markdownTableBodyNone">the above plus <span class="tt">gcc-&lt;N&gt;-multilib</span> / <span class="tt">g++-&lt;N&gt;-multilib</span>  </td></tr>
 </table>
-<p><span class="tt">runtime</span> takes no <span class="tt">--versions</span>: <span class="tt">libstdc++6</span> and <span class="tt">libgcc-s1</span> carry no major in their name, one install serves every compiler, and there is nothing for a version selector to choose between. It is what the <a href="https://github.com/GuillaumeDua/cpp-toolchain/blob/main/Dockerfile">Dockerfile</a>'s <span class="tt">runtime</span> stage installs, and it names the two packages the <a class="el" href="images-validation.html#md_docs_2IMAGES__VALIDATION" title="docs/IMAGES_VALIDATION.md">validation gate</a> expects from this PPA - so that expectation is written down once rather than in both places.</p>
+<p><span class="tt">runtime</span> takes no <span class="tt">--versions</span>: <span class="tt">libstdc++6</span> and <span class="tt">libgcc-s1</span> carry no major in their name, one install serves every compiler, and there is nothing for a version selector to choose between. It is what the <a href="https://github.com/GuillaumeDua/cpp-toolchain/blob/main/Dockerfile">Dockerfile</a>'s <span class="tt">runtime</span> stage installs, and it names the two packages the <a class="el" href="images-validation.html#md_docs_2IMAGES__VALIDATION" title="docs/IMAGES_VALIDATION.md">validation gate</a> expects from these PPAs - so that expectation is written down once rather than in both places.</p>
 <p>Boolean values accept <span class="tt">y|yes|1|true</span> / <span class="tt">n|no|0|false</span> (case-insensitive).</p>
-<p><b><span class="tt">latest-stable</span> is the newest major the PPA serves as a release.</b> <br  />
- The PPA can serve a major as a dated trunk snapshot (<span class="tt">16-20260315-1ubuntu1~24~ppa1</span>, which reports itself as <span class="tt">16.0.1 (experimental)</span>) long after upstream released it; <span class="tt">latest</span> picks that one, <span class="tt">latest-stable</span> skips it.</p>
+<p><b>Two PPAs are checked</b>: <a href="https://launchpad.net/~ubuntu-toolchain-r/+archive/ubuntu/ppa"><span class="tt">ubuntu-toolchain-r/ppa</span></a> and <a href="https://launchpad.net/~ubuntu-toolchain-r/+archive/ubuntu/test"><span class="tt">ubuntu-toolchain-r/test</span></a>. <br  />
+ Which majors each one serves depends on the Ubuntu release, so the script registers those that serve GCC for the host's, and <span class="tt">apt</span> installs the highest version among them. <br  />
+ It stops when neither does: the distribution's own, older GCC would be installed instead. <br  />
+ A PPA that cannot be reached to find out stops it too, unless <span class="tt">apt</span> already holds the index of one of the two, from an earlier run for instance: it then warns and carries on with that index.</p>
+<p><b>A PPA the script registers provides GCC only</b>, cross compilers included. <br  />
+ <span class="tt">ubuntu-toolchain-r/ppa</span> also carries newer builds of the system Python and of LLVM, which <span class="tt">apt upgrade</span> would otherwise install. A file in <span class="tt">/etc/apt/preferences.d/</span>, <span class="tt">toolchain-gcc-ppa.pref</span> or <span class="tt">toolchain-gcc-test.pref</span>, prevents it. A PPA that was already registered is left as it is.</p>
+<p>The PPAs, their pinning rules and their signing key are the <span class="tt">gcc*</span> files of <a href="https://github.com/GuillaumeDua/cpp-toolchain/tree/main/scripts/install/apt">apt/</a>, which the script installs under <span class="tt">/etc/apt/</span> with a <span class="tt">toolchain-</span> prefix; the published copy carries them inside. <br  />
+ The only package it needs beforehand is <span class="tt">ca-certificates</span>.</p>
+<p><b>Do not run <span class="tt">add-apt-repository</span> for a PPA the script registered.</b> <br  />
+ From Ubuntu 22.04 on, <span class="tt">apt</span> rejects one repository registered twice with different keys: every <span class="tt">apt</span> command stops with <span class="tt">Conflicting values set for option Signed-By</span>, and <span class="tt">gcc.sh</span> fails too. <br  />
+ Deleting the file <span class="tt">add-apt-repository</span> wrote repairs it:</p>
+<div class="fragment"><div class="line">sudo rm /etc/apt/sources.list.d/ubuntu-toolchain-r-ubuntu-*</div>
+</div><!-- fragment --><p>The other order is safe: the script does not register a PPA that already is. <br  />
+ A disabled entry does not count as registered, so enabling it again after the script ran causes the same conflict.</p>
+<p><b><span class="tt">latest-stable</span> is the newest major the PPAs serve as a release.</b> <br  />
+ A PPA can serve a major as a dated trunk snapshot (<span class="tt">16-20260315-1ubuntu1~24~ppa1</span>, which reports itself as <span class="tt">16.0.1 (experimental)</span>) long after upstream released it; <span class="tt">latest</span> picks that one, <span class="tt">latest-stable</span> skips it.</p>
 <p><b>Re-running upgrades.</b> <br  />
- Every run refreshes the apt index, so naming a major that is already installed moves it to the build the PPA serves now, <span class="tt">16.1</span> to <span class="tt">16.2</span> for instance. <br  />
- A refresh that fails, for this PPA or any other source, is a warning; apt holding no index for the PPA after the refresh is an error, whatever the refresh returned.</p>
+ Every run refreshes the apt index, so naming a major that is already installed moves it to the build the PPAs serve now, <span class="tt">16.1</span> to <span class="tt">16.2</span> for instance. <br  />
+ A refresh that fails, for any source, is a warning; apt holding no index for a PPA it needs after the refresh is an error, whatever the refresh returned.</p>
 <p><b>Snapshots are installed with a warning</b>, which names every package built from one. <br  />
- That includes the runtime libraries - <span class="tt">libstdc++6</span>, <span class="tt">libgcc-s1</span>, <span class="tt">libasan8</span>, their <span class="tt">lib32</span> / <span class="tt">libx32</span> builds - which are one package each per system and come from the newest GCC the PPA carries, whichever majors are installed. A snapshot runtime still runs what an older <span class="tt">g++</span> compiled, but it is unreleased code.</p>
+ That includes the runtime libraries - <span class="tt">libstdc++6</span>, <span class="tt">libgcc-s1</span>, <span class="tt">libasan8</span>, their <span class="tt">lib32</span> / <span class="tt">libx32</span> builds - which are one package each per system and come from the newest GCC the PPAs carry, whichever majors are installed. A snapshot runtime still runs what an older <span class="tt">g++</span> compiled, but it is unreleased code.</p>
 <p><b>Multilib is best-effort by default</b>: the packages lag for brand-new GCC versions and do not exist on non-<span class="tt">amd64</span> hosts, so an unavailable one is skipped with a warning. <br  />
- An <em>explicit</em> <span class="tt">--multilib=yes</span> is honored strictly and fails hard instead - the default resolution is resilient, an explicit request is not silently ignored.</p>
+ An <em>explicit</em> <span class="tt">--multilib=yes</span> is honored strictly and fails hard instead - the default resolution is resilient, an explicit request is not silently ignored. <br  />
+ Multilib also links the kernel's <span class="tt">&lt;asm/...&gt;</span> headers into <span class="tt">/usr/include/i386-linux-gnu/asm</span> and <span class="tt">/usr/include/x86_64-linux-gnux32/asm</span>, without which <span class="tt">-m32</span> and <span class="tt">-mx32</span> compile no program that includes <span class="tt">&lt;iostream&gt;</span>.</p>
 <p><b>Example</b>: install the two latest available versions:</p>
 <div class="fragment"><div class="line">sudo ./gcc.sh --versions=&quot;$(sudo ./gcc.sh --list-available --versions=&#39;all&#39; | tail -2)&quot;</div>
 <div class="line">sudo ./gcc.sh --mode=minimalistic                 # compilers only, no multilib</div>
@@ -389,17 +404,34 @@ Listing versions</h1>
 <tr class="markdownTableRowOdd">
 <td class="markdownTableBodyNone"><span class="tt">--with-gcc</span>  </td><td class="markdownTableBodyNone">boolean  </td><td class="markdownTableBodyNone"><span class="tt">1</span>  </td><td class="markdownTableBodyNone">Install <span class="tt">g++-&lt;triplet&gt;</span> (full toolchain, links C/C++); <span class="tt">0</span> = bare binutils + libc  </td></tr>
 <tr class="markdownTableRowEven">
+<td class="markdownTableBodyNone"><span class="tt">--gcc-versions</span>  </td><td class="markdownTableBodyNone">string  </td><td class="markdownTableBodyNone"><span class="tt">''</span>  </td><td class="markdownTableBodyNone">Space-separated GCC majors to install for each target; empty = the distribution's default major - see below  </td></tr>
+<tr class="markdownTableRowOdd">
 <td class="markdownTableBodyNone"><span class="tt">-l</span>, <span class="tt">--list-available</span>  </td><td class="markdownTableBodyNone">boolean  </td><td class="markdownTableBodyNone"><span class="tt">0</span>  </td><td class="markdownTableBodyNone">Only list the cross target triplets available on this host, restricted to <span class="tt">--targets</span>. Use <span class="tt">--targets=all</span> for every triplet the host offers  </td></tr>
-<tr class="markdownTableRowOdd">
-<td class="markdownTableBodyNone"><span class="tt">--list-installed</span>  </td><td class="markdownTableBodyNone">boolean  </td><td class="markdownTableBodyNone"><span class="tt">0</span>  </td><td class="markdownTableBodyNone">Only list the cross target triplets already installed, restricted to <span class="tt">--targets</span> when that is given explicitly.  </td></tr>
 <tr class="markdownTableRowEven">
-<td class="markdownTableBodyNone"><span class="tt">-s</span>, <span class="tt">--silent</span>  </td><td class="markdownTableBodyNone">boolean  </td><td class="markdownTableBodyNone"><span class="tt">1</span>  </td><td class="markdownTableBodyNone">Suppress log output  </td></tr>
+<td class="markdownTableBodyNone"><span class="tt">--list-installed</span>  </td><td class="markdownTableBodyNone">boolean  </td><td class="markdownTableBodyNone"><span class="tt">0</span>  </td><td class="markdownTableBodyNone">Only list the cross target triplets already installed, restricted to <span class="tt">--targets</span> when that is given explicitly.  </td></tr>
 <tr class="markdownTableRowOdd">
+<td class="markdownTableBodyNone"><span class="tt">-s</span>, <span class="tt">--silent</span>  </td><td class="markdownTableBodyNone">boolean  </td><td class="markdownTableBodyNone"><span class="tt">1</span>  </td><td class="markdownTableBodyNone">Suppress log output  </td></tr>
+<tr class="markdownTableRowEven">
 <td class="markdownTableBodyNone"><span class="tt">-h</span>, <span class="tt">--help</span>  </td><td class="markdownTableBodyNone">-  </td><td class="markdownTableBodyNone">-  </td><td class="markdownTableBodyNone">Display usage  </td></tr>
 </table>
 <p>Boolean values accept <span class="tt">y|yes|1|true</span> / <span class="tt">n|no|0|false</span> (case-insensitive).</p>
-<p>Each target is installed <b>best-effort</b> - availability is host/arch dependent, so an unavailable package is skipped with a warning rather than failing the run. <br  />
- <b>25 of 32</b> targets have a cross-<span class="tt">g++</span>; the 7 without one (<span class="tt">ia64</span>, <span class="tt">hppa64</span>, <span class="tt">loongarch64</span>, and the four mips-<span class="tt">n32</span> variants) automatically use the binutils + libc fallback.</p>
+<p><b><span class="tt">--gcc-versions</span> installs <span class="tt">g++-&lt;N&gt;-&lt;triplet&gt;</span> for each major it names</b>, which provides <span class="tt">&lt;triplet&gt;-g++-&lt;N&gt;</span>. <br  />
+ The unversioned <span class="tt">&lt;triplet&gt;-gcc</span>, <span class="tt">-g++</span>, <span class="tt">-gcov</span> and <span class="tt">-gcov-tool</span> are then <span class="tt">update-alternatives</span> links to the highest major installed that way. When the distribution's <span class="tt">gcc-&lt;triplet&gt;</span> or <span class="tt">g++-&lt;triplet&gt;</span> is installed, those commands are its own: the script leaves them alone, with a warning. <br  />
+ A major <span class="tt">apt</span> does not offer for a target is an error, without the binutils fallback, and so is combining the option with <span class="tt">--with-gcc=no</span>.</p>
+<p>Availability is host/arch dependent, so a package <span class="tt">apt</span> does not offer is skipped with a warning. One it offers and cannot install, after a failed download for instance, fails the run. <br  />
+ A refresh of the apt index that fails, for any source, is a warning; a requested package missing from the index is then an error, and so is <span class="tt">--targets=all</span>. <br  />
+ A package built from a GCC trunk snapshot is installed with a warning, as <a class="el" href="#gccsh" title="&lt;tt&gt;gcc.sh&lt;/tt&gt;">gcc.sh</a> does. <br  />
+ Targets without a cross-<span class="tt">g++</span> automatically use the binutils + libc fallback. Which ones depends on the Ubuntu release, here on <span class="tt">amd64</span>:</p>
+<table class="markdownTable">
+<tr class="markdownTableHead">
+<th class="markdownTableHeadNone">Ubuntu  </th><th class="markdownTableHeadNone">With a cross-<span class="tt">g++</span>  </th><th class="markdownTableHeadNone">Without  </th></tr>
+<tr class="markdownTableRowOdd">
+<td class="markdownTableBodyNone">20.04, 22.04  </td><td class="markdownTableBodyNone">23 of 30  </td><td class="markdownTableBodyNone"><span class="tt">ia64</span>, <span class="tt">hppa64</span>, <span class="tt">x86-64</span>, the four mips-<span class="tt">n32</span> variants  </td></tr>
+<tr class="markdownTableRowEven">
+<td class="markdownTableBodyNone">24.04  </td><td class="markdownTableBodyNone">25 of 32  </td><td class="markdownTableBodyNone"><span class="tt">ia64</span>, <span class="tt">hppa64</span>, <span class="tt">loongarch64</span>, the four mips-<span class="tt">n32</span> variants  </td></tr>
+<tr class="markdownTableRowOdd">
+<td class="markdownTableBodyNone">26.04  </td><td class="markdownTableBodyNone">18 of 32  </td><td class="markdownTableBodyNone"><span class="tt">hppa64</span>, <span class="tt">sparc</span>, all twelve mips variants  </td></tr>
+</table>
 <p><b>CPU, FPU and ABI variants are encoded in the triplet</b> - there is no separate switch:</p>
 <table class="markdownTable">
 <tr class="markdownTableHead">
@@ -420,6 +452,7 @@ Listing versions</h1>
 <p><b>Example</b>: discover the available targets, then install a couple:</p>
 <div class="fragment"><div class="line">sudo ./binutils.sh --list-available --targets=all</div>
 <div class="line">sudo ./binutils.sh --targets=&#39;powerpc64le-linux-gnu s390x-linux-gnu&#39;</div>
+<div class="line">sudo ./binutils.sh --targets=common --gcc-versions=&quot;$(./gcc.sh --list-installed)&quot;</div>
 <div class="line">sudo ./binutils.sh --targets=&#39;aarch64-linux-gnu&#39; --with-gcc=no   # bare binutils + libc only</div>
 <div class="line"> </div>
 <div class="line">./binutils.sh --list-installed                                   # what this host already carries</div>

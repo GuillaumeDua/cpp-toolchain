@@ -211,7 +211,7 @@ Cross-architecture compilation</h1>
 <div class="line">docker build --target build \</div>
 <div class="line">    -t cpp-toolchain:build-cross \</div>
 <div class="line">    --build-arg BINUTILS_TARGETS=&#39;aarch64-linux-gnu powerpc64le-linux-gnu&#39; .</div>
-</div><!-- fragment --><p>For each requested target, <a href="https://github.com/GuillaumeDua/cpp-toolchain/blob/main/scripts/install/binutils.sh"><span class="tt">binutils.sh</span></a> installs a <b>complete cross toolchain</b> via <span class="tt">g++-&lt;triplet&gt;</span> - which pulls cross <b>binutils</b> (<span class="tt">as</span> / <span class="tt">ld</span> / <span class="tt">objdump</span> / ...), cross <b>glibc</b>, cross <b>libgcc</b> and cross <b>libstdc++</b>. <br  />
+</div><!-- fragment --><p>For each requested target, <a href="https://github.com/GuillaumeDua/cpp-toolchain/blob/main/scripts/install/binutils.sh"><span class="tt">binutils.sh</span></a> installs a <b>complete cross toolchain</b> via <span class="tt">g++-&lt;N&gt;-&lt;triplet&gt;</span>, for each major <span class="tt">GCC_VERSIONS</span> resolves to - which pulls cross <b>binutils</b> (<span class="tt">as</span> / <span class="tt">ld</span> / <span class="tt">objdump</span> / ...), cross <b>glibc</b>, cross <b>libgcc</b> and cross <b>libstdc++</b>. <br  />
  That is enough to compile <em>and link</em> C and C++ for the target, and Clang auto-detects the cross-GCC install, so <span class="tt">clang --target=&lt;triplet&gt;</span> works with no extra flags.</p>
 <h2 class="doxsection"><a class="anchor" id="published-targets"></a>
 Published targets</h2>
@@ -220,15 +220,17 @@ Published targets</h2>
 <tr class="markdownTableHead">
 <th class="markdownTableHeadNone">Target triplet  </th><th class="markdownTableHeadNone">Package installed  </th><th class="markdownTableHeadNone">Pulls (cross)  </th></tr>
 <tr class="markdownTableRowOdd">
-<td class="markdownTableBodyNone"><span class="tt">aarch64-linux-gnu</span>  </td><td class="markdownTableBodyNone"><span class="tt">g++-aarch64-linux-gnu</span>  </td><td class="markdownTableBodyNone">binutils · glibc · libgcc · <b>libstdc++</b>  </td></tr>
+<td class="markdownTableBodyNone"><span class="tt">aarch64-linux-gnu</span>  </td><td class="markdownTableBodyNone"><span class="tt">g++-&lt;N&gt;-aarch64-linux-gnu</span>  </td><td class="markdownTableBodyNone">binutils · glibc · libgcc · <b>libstdc++</b>  </td></tr>
 <tr class="markdownTableRowEven">
-<td class="markdownTableBodyNone"><span class="tt">arm-linux-gnueabihf</span>  </td><td class="markdownTableBodyNone"><span class="tt">g++-arm-linux-gnueabihf</span>  </td><td class="markdownTableBodyNone">binutils · glibc · libgcc · <b>libstdc++</b>  </td></tr>
+<td class="markdownTableBodyNone"><span class="tt">arm-linux-gnueabihf</span>  </td><td class="markdownTableBodyNone"><span class="tt">g++-&lt;N&gt;-arm-linux-gnueabihf</span>  </td><td class="markdownTableBodyNone">binutils · glibc · libgcc · <b>libstdc++</b>  </td></tr>
 <tr class="markdownTableRowOdd">
-<td class="markdownTableBodyNone"><span class="tt">riscv64-linux-gnu</span>  </td><td class="markdownTableBodyNone"><span class="tt">g++-riscv64-linux-gnu</span>  </td><td class="markdownTableBodyNone">binutils · glibc · libgcc · <b>libstdc++</b>  </td></tr>
+<td class="markdownTableBodyNone"><span class="tt">riscv64-linux-gnu</span>  </td><td class="markdownTableBodyNone"><span class="tt">g++-&lt;N&gt;-riscv64-linux-gnu</span>  </td><td class="markdownTableBodyNone">binutils · glibc · libgcc · <b>libstdc++</b>  </td></tr>
 </table>
-<p><span class="tt">common</span> resolves to those three plus <span class="tt">x86-64-linux-gnu</span>, the host triplet, so a <span class="tt">-cross</span> image also carries <span class="tt">g++-x86-64-linux-gnu</span>. <a href="https://github.com/GuillaumeDua/cpp-toolchain/blob/main/scripts/install/binutils.sh">binutils.sh</a> is where that list lives.</p>
+<p><span class="tt">common</span> resolves to those three plus <span class="tt">x86-64-linux-gnu</span>, the host triplet, so a <span class="tt">-cross</span> image also carries <span class="tt">g++-&lt;N&gt;-x86-64-linux-gnu</span>. <br  />
+ Its unversioned <span class="tt">x86_64-linux-gnu-g++</span> belongs to the distribution's <span class="tt">g++</span> and stays on that major: call <span class="tt">x86_64-linux-gnu-g++-&lt;N&gt;</span>. <br  />
+ <a href="https://github.com/GuillaumeDua/cpp-toolchain/blob/main/scripts/install/binutils.sh">binutils.sh</a> is where that list lives.</p>
 <p>A custom build can name any triplet from <span class="tt">binutils.sh --list-available --targets=all</span>, or <span class="tt">common</span> for the published set - <b>CPU, FPU, ABI and endianness are selected by the triplet itself</b>, there is no separate switch. <br  />
- See <a class="el" href="install-scripts.html#binutilssh" title="&lt;tt&gt;binutils.sh&lt;/tt&gt;">scripts/install/README.md</a> for the axes, the full option reference, and the 7 triplets (out of 32) that have no cross-<span class="tt">g++</span> and fall back to bare binutils.</p>
+ See <a class="el" href="install-scripts.html#binutilssh" title="&lt;tt&gt;binutils.sh&lt;/tt&gt;">scripts/install/README.md</a> for the axes, the full option reference, and the triplets that have no cross-<span class="tt">g++</span>: naming one fails the image build.</p>
 <h2 class="doxsection"><a class="anchor" id="capabilities"></a>
 Capabilities</h2>
 <dl class="section attention"><dt>Caution</dt><dd><b>Limitation</b>: cross-arch with libc++</dd></dl>
@@ -258,7 +260,7 @@ Multilib - secondary ABIs</h1>
 <div class="fragment"><div class="line">g++ -m64  main.cpp   # native LP64 (default)</div>
 <div class="line">g++ -m32  main.cpp   # 32-bit x86 (i386)</div>
 <div class="line">g++ -mx32 main.cpp   # x32 - 32-bit pointers, 64-bit registers</div>
-</div><!-- fragment --><p>Installed by default, <b>best-effort</b>: multilib lags for brand-new GCC versions and does not exist on non-amd64 hosts, so an unavailable package is skipped with a log rather than failing the build. <span class="tt">gcc.sh</span> exposes <span class="tt">--multilib</span> (default on) and <span class="tt">-m</span> / <span class="tt">--minimalistic</span> (compilers only); an <em>explicit</em> <span class="tt">--multilib=yes</span> is honored strictly and fails hard if unavailable.</p>
+</div><!-- fragment --><p>Installed by default, <b>best-effort</b>: multilib lags for brand-new GCC versions and does not exist on non-amd64 hosts, so an unavailable package is skipped with a log rather than failing the build. <span class="tt">gcc.sh</span> exposes <span class="tt">--multilib</span> (default on) and <span class="tt">-m</span> / <span class="tt">--minimalistic</span> (compilers only); an <em>explicit</em> <span class="tt">--multilib=yes</span> is honored strictly and fails hard if unavailable, which is how the <span class="tt">amd64</span> images are built.</p>
 <h1 class="doxsection"><a class="anchor" id="see-also-1"></a>
 See also</h1>
 <ul>
