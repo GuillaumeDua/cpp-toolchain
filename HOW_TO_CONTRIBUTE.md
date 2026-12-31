@@ -52,7 +52,7 @@ No image is pushed and a PR needs no credentials, so the gate also works for PRs
 A break in either variant fails the gate.
 
 `BINUTILS_TARGETS` is consumed at the tail of `build`, so changing it re-parents every stage above it: the cross-arch `static-analysis` / `documentation` / `dev` can hit no cache and reinstall their packages in full, for package sets the normal variant has already built.
-A PR therefore gates the cross toolchain itself, through `build` and `validate-build`.
+A PR therefore gates the cross toolchain itself, through `build` and `validate-build`; the validate stages of the other three run on a push to `main` and before a publication.
 Build the three locally, as below, when you change what they install.
 
 It then runs the **images validation gate** - the `validate-build` and `validate-runtime` stages, which assert that every toolchain package still comes from the repository that owns it, and that a binary compiled in `build` still runs on `runtime`.  

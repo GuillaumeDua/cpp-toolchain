@@ -10,9 +10,9 @@
 #
 #   The stages form a diamond rather than a chain: `static-analysis` and `documentation` both sit on
 #   `build`, and `dev` inherits `static-analysis` and installs the documentation tools on top.
-#   `dev` is last in the file, so a bare `docker build .` builds it.
+#   The file ends with an unnamed `FROM dev`, so a bare `docker build .` builds `dev`.
 #
-#   Two further stages, validate-build and validate-runtime, are the image validation gate.
+#   The validate-* stages are the image validation gate.
 #   Nothing published inherits them - see docs/IMAGES_VALIDATION.md.
 #
 #   SSH remote access is an opt-in extra layer, built separately on top of the `dev` image via
@@ -376,9 +376,9 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
         && ${script_path} --silent=yes --versions="$BUILD2_VERSION";                          \
     fi
 
-# C++ toolchain: per-target cross toolchain(s) via g++-<triplet>
+# C++ toolchain: per-target cross toolchain(s) via g++-<major>-<triplet>, for the majors GCC_VERSIONS resolves to
 #   Pulls cross binutils + libc + libgcc + libstdc++, so C/C++ cross-compilation links; clang auto-detects it.
-#   Falls back to bare binutils + cross-libc where no cross-g++ exists.
+#   A target that has no cross-g++ of one of those majors fails the build.
 #   Owned by binutils.sh, not gcc.sh (which owns --multilib).
 #   Kept last in the stage so it is a single opt-in layer on top of the shared toolchain:
 #       BINUTILS_TARGETS='' (the default) installs nothing - the lean/normal variant - while a triplet list builds the cross-arch variant.
@@ -389,7 +389,8 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     script_path=${TOOLCHAIN_TMP_DIR}/scripts/binutils.sh;                                              \
     echo -e "[C++ toolchain] Installing cross toolchains BINUTILS_TARGETS=[$BINUTILS_TARGETS] ...";    \
     chmod +x ${script_path}                                                                            \
-    && ${script_path} --silent=yes --targets="$BINUTILS_TARGETS"                                       \
+    && gcc_versions=$(${TOOLCHAIN_TMP_DIR}/scripts/gcc.sh --list-installed --versions="$GCC_VERSIONS") \
+    && ${script_path} --silent=yes --targets="$BINUTILS_TARGETS" --gcc-versions="${gcc_versions}"      \
     && rm -rf /var/lib/apt/lists/*
 
 # Cleanup (keeps the published `build` image lean; `dev` re-runs `apt-get update` on top)
@@ -515,12 +516,11 @@ CMD ["/bin/bash"]
 # Stage: validate-static-analysis - the command half of the gate, on the stage that installs
 #   analyzers over an already-registered toolchain. See docs/IMAGES_VALIDATION.md
 #
-#   Here rather than appended after `dev`, for the reason validate-build sits where it does:
-#   `dev` has to stay the last stage in the file so a bare `docker build .` builds it.
 #   Reads and exits, so it needs neither an apt index nor the test sources validate-build copies.
 # ---------------------------------------------------------------------------------------------
 FROM static-analysis AS validate-static-analysis
 SHELL ["/bin/bash", "-c"]
+ARG BINUTILS_TARGETS
 COPY ./scripts/ /opt/cpp-toolchain-scripts/
 RUN bash /opt/cpp-toolchain-scripts/checks/details/toolchain-commands.sh
 
@@ -580,6 +580,7 @@ CMD ["/bin/bash"]
 # ---------------------------------------------------------------------------------------------
 FROM documentation AS validate-documentation
 SHELL ["/bin/bash", "-c"]
+ARG BINUTILS_TARGETS
 COPY ./scripts/ /opt/cpp-toolchain-scripts/
 RUN bash /opt/cpp-toolchain-scripts/checks/details/toolchain-commands.sh
 
@@ -666,3 +667,15 @@ RUN apt-get clean \
 WORKDIR /
 
 CMD ["/bin/bash"]
+
+# ---------------------------------------------------------------------------------------------
+# Stage: validate-dev - the same check over the packages `dev` installs. See docs/IMAGES_VALIDATION.md
+# ---------------------------------------------------------------------------------------------
+FROM dev AS validate-dev
+SHELL ["/bin/bash", "-c"]
+ARG BINUTILS_TARGETS
+COPY ./scripts/ /opt/cpp-toolchain-scripts/
+RUN bash /opt/cpp-toolchain-scripts/checks/details/toolchain-commands.sh
+
+# A build that names no target builds the last stage in the file, which would otherwise be the check above.
+FROM dev

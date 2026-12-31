@@ -101,9 +101,9 @@ jobs:
 
           # BINUTILS_TARGETS is consumed at the tail of `build`, so cross `build` reuses everything below it
           #   from the builder's local cache. Every stage above is re-parented and rebuilds in full,
-          #   for package sets the normal variant has already built - which is why a PR stops after the gate.
+          #   for package sets the normal variant has already built - which is why a PR stops at `validate-build`.
           if [[ "${GITHUB_EVENT_NAME}" == "push" ]]; then
             build --variant cross $(stages cross) $(stages validate-cross)
           else
-            build --variant cross build $(stages validate-cross)
+            build --variant cross build validate-build
           fi

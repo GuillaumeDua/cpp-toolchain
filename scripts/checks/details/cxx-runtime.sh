@@ -142,13 +142,15 @@ do_compile(){
 
     # The majors the build argument names, not every installed one:
     #   the distribution's own GCC comes with build-essential, without its multilib packages.
-    # No build argument means a checkout rather than an image, where nothing promises multilib.
-    if [ -n "${GCC_VERSIONS:-}" ] && [ "$(host_architecture)" = 'amd64' ]; then
-        local multilib_majors
-        mapfile -t multilib_majors < <(bash "${install_scripts_dir}/gcc.sh" --list-installed --versions="${GCC_VERSIONS}")
-        [ "${#multilib_majors[@]}" -gt 0 ] \
-          || fail "no installed GCC matches GCC_VERSIONS=[${GCC_VERSIONS}], so -m32 was not checked"
-        for major in "${multilib_majors[@]}"; do
+    # No build argument means a checkout rather than an image, where nothing promises multilib or a cross compiler of a given major.
+    local requested_majors=()
+    if [ -n "${GCC_VERSIONS:-}" ]; then
+        mapfile -t requested_majors < <(bash "${install_scripts_dir}/gcc.sh" --list-installed --versions="${GCC_VERSIONS}")
+        [ "${#requested_majors[@]}" -gt 0 ] \
+          || fail "no installed GCC matches GCC_VERSIONS=[${GCC_VERSIONS}], so neither -m32 nor the cross compilers of those majors were checked"
+    fi
+    if [ "$(host_architecture)" = 'amd64' ]; then
+        for major in "${requested_majors[@]}"; do
             compile_for_compiler "g++-${major}" "${root}/libstdcxx-m32" '-m32'
         done
     fi
@@ -161,6 +163,9 @@ do_compile(){
     local target
     for target in "${targets[@]}"; do
         compile_for_compiler "$(cross_compiler_for "${target}")" "${root}/libstdcxx-cross"
+        for major in "${requested_majors[@]}"; do
+            compile_for_compiler "$(cross_compiler_for "${target}")-${major}" "${root}/libstdcxx-cross"
+        done
     done
 }
 

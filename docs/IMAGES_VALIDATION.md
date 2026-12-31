@@ -8,10 +8,10 @@ Multiple things can quietly take that away, and neither shows up as a failed bui
 | --- | --- |
 | [`Dockerfile`](../Dockerfile) - the snapshot realignment | `apt-get dist-upgrade --allow-downgrades` can hand a package back to the Ubuntu archive, replacing a PPA version with a much older one |
 | [`Dockerfile`](../Dockerfile) - the runtime cleanup | `apt-get purge --auto-remove` can take more than it was asked to |
-| [`scripts/install/binutils.sh`](../scripts/install/binutils.sh) | a cross package `apt` does not offer is skipped with a warning, and the build still succeeds |
+| [`scripts/install/binutils.sh`](../scripts/install/binutils.sh) | without `--gcc-versions`, a cross package `apt` does not offer is skipped with a warning, and the build still succeeds |
 | any stage installing an apt package over a registered command | `update-alternatives` records a link group and never looks at the path again, so a package shipping `/usr/bin/clang` has dpkg overwrite the link with no conflict and no warning |
 
-Without this gate, a `-cross` image that installed **zero** cross toolchains builds green and says nothing.
+The [Dockerfile](../Dockerfile) passes `--gcc-versions`, and the gate does not rely on it: it looks for every requested cross toolchain itself.
 
 ## The two rules
 
@@ -73,8 +73,9 @@ The warning names each such package, on both stages; it shows in the build log o
 
 ## Where it runs
 
-Four throwaway stages.
-Nothing published inherits them, so no image gains a layer, and `dev` stays the last stage in the file so a bare `docker build .` is unchanged.
+Five throwaway stages.  
+Nothing published inherits them, so no image gains a layer.  
+The [Dockerfile](../Dockerfile) ends with an unnamed `FROM dev`, so a bare `docker build .` builds `dev` and not a validate stage.
 
 ```mermaid
 graph LR
@@ -89,10 +90,11 @@ graph LR
     runtime --> vr["validate-runtime"]
     sa --> vsa["validate-static-analysis"]
     doc --> vdoc["validate-documentation"]
+    dev --> vdev["validate-dev"]
     vb -. "COPY --from<br/>/validate" .-> vr
 
     classDef gate fill:#2d6a4f,stroke:#95d5b2,color:#ffffff
-    class vb,vr,vsa,vdoc gate
+    class vb,vr,vsa,vdoc,vdev gate
 ```
 
 The dotted edge compiles binaries in `build` and executes them in `runtime`, the only arrangement that proves what `runtime` ships can still run what `build` produces.  
@@ -108,7 +110,7 @@ flowchart TD
         libstdcxx["/validate/libstdcxx<br/>g++-N, clang++-N"]
         libcxx["/validate/libcxx<br/>clang++-N -stdlib=libc++"]
         libstdcxx_m32["/validate/libstdcxx-m32<br/>g++-N -m32"]
-        libstdcxx_cross["/validate/libstdcxx-cross<br/>&lt;triplet&gt;-g++"]
+        libstdcxx_cross["/validate/libstdcxx-cross<br/>&lt;triplet&gt;-g++, &lt;triplet&gt;-g++-N"]
         inspect["cxx-runtime.sh inspect<br/>readelf -d: the expected runtime is NEEDED"]
         record["cxx-stdlib-parity.sh record<br/>/validate/stdlib.expected"]
 
@@ -144,7 +146,7 @@ It is deliberately trivial and deliberately C++98-clean: its job is not to exerc
 | `libstdcxx/` | `g++-N` and `clang++-N`, native | `build` | **`runtime`** |
 | `libcxx/` | `clang++-N -stdlib=libc++`, native | `build` | **`runtime`** |
 | `libstdcxx-m32/` | `g++-N -m32`, for the majors `GCC_VERSIONS` names, `amd64` only | `build` | nowhere: `runtime` has no 32-bit libraries |
-| `libstdcxx-cross/` | `<triplet>-g++`, foreign architecture | `build` | nowhere yet |
+| `libstdcxx-cross/` | `<triplet>-g++`, and `<triplet>-g++-N` for the majors `GCC_VERSIONS` names | `build` | nowhere yet |
 
 A tree is named `<stdlib>[-<variant>]`, after the **standard library its binaries link** and not the compiler that produced them: what has to be present at run time is the library, and one tree can hold both compilers.
 That is why `clang++` appears twice - left alone it links libstdc++, GCC's being the Linux default, so libc++ is reached only through an explicit `-stdlib=libc++`.
@@ -279,7 +281,8 @@ flowchart LR
     class g1,g2 gate
 ```
 
-On a pull request the validate stages are appended to the stage list the job already builds, so they cost a cache hit plus their own `RUN`.
+On a pull request the validate stages are appended to the stage list the job already builds, so they cost a cache hit plus their own `RUN`.  
+The cross variant is the exception: above `validate-build`, its validate stages run on a push to `main` and before publishing, because a pull request builds no cross stage past `build`.  
 Before publishing they run as `cacheonly` solves - only the exit status matters, and the layers they build are the ones the pushes then reuse from the local cache.  
 A stage that lost a package never reaches a registry.
 
@@ -290,9 +293,12 @@ docker buildx build --target validate-build .
 docker buildx build --target validate-runtime .
 docker buildx build --target validate-static-analysis .
 docker buildx build --target validate-documentation .
+docker buildx build --target validate-dev .
 
 # The cross variant, which is where a silently skipped triplet shows up
 docker buildx build --target validate-build \
+  --build-arg BINUTILS_TARGETS=common .
+docker buildx build --target validate-dev \
   --build-arg BINUTILS_TARGETS=common .
 ```
 
@@ -337,6 +343,7 @@ Each fault below must turn the corresponding check red:
 | edit a version in `/validate/stdlib.expected` | parity alone, before a single binary runs |
 | drop `PIPX_HOME` and `PIPX_BIN_DIR` from the conan install in `build` | the `conan --version` step of `validate-build` |
 | `apt-get install -y clang` in `static-analysis` | the command check, naming `/usr/bin/clang` and the major it points at |
+| `apt-get install -y g++-aarch64-linux-gnu` at the end of a `-cross` `build` | the command check, naming `/usr/bin/aarch64-linux-gnu-g++` |
 | `GCC_VERSIONS` naming a major the PPA serves only as a snapshot | the release check, naming the snapshot version |
 
 ## What this deliberately does not check
@@ -350,9 +357,6 @@ Each fault below must turn the corresponding check red:
 - **`-mx32`, and running what `-m32` builds.**  
   `build` carries `lib32stdc++6` and `libx32stdc++6` through `gcc.sh --multilib`; `runtime` carries neither, so `-m32` binaries are linked and inspected only.
   Running them means a `--multilib` runtime.
-- **`dev`, for the command check.**  
-  `static-analysis` and `documentation` have a gate stage each; `dev` cannot get one without displacing it as the last stage in the file, which is what makes a bare `docker build .` build it.
-  It inherits `static-analysis` already checked, and installs nothing that depends on a compiler, so what stays unguarded is a future package there that does.
 - **`static-analysis`, `documentation`, `dev`, for the package checks.**  
   All inherit `build`, and every operation that can remove or downgrade a package happens at or below `build`.
   A package *added* above `build` is a separate matter: it cannot downgrade a library, and it can take a command over, which is why the command check runs where it does.

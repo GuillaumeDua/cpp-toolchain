@@ -79,9 +79,10 @@ Boolean values accept `y|yes|1|true` / `n|no|0|false` (case-insensitive).
 
 **Two PPAs are checked**: [`ubuntu-toolchain-r/ppa`](https://launchpad.net/~ubuntu-toolchain-r/+archive/ubuntu/ppa) and [`ubuntu-toolchain-r/test`](https://launchpad.net/~ubuntu-toolchain-r/+archive/ubuntu/test).  
 Which majors each one serves depends on the Ubuntu release, so the script registers those that serve GCC for the host's, and `apt` installs the highest version among them.  
-It stops when neither does, or when one cannot be reached to find out: the distribution's own, older GCC would be installed instead.
+It stops when neither does: the distribution's own, older GCC would be installed instead.  
+A PPA that cannot be reached to find out stops it too, unless `apt` already holds the index of one of the two, from an earlier run for instance: it then warns and carries on with that index.
 
-**A PPA the script registers provides GCC only.**  
+**A PPA the script registers provides GCC only**, cross compilers included.  
 `ubuntu-toolchain-r/ppa` also carries newer builds of the system Python and of LLVM, which `apt upgrade` would otherwise install.
 A file in `/etc/apt/preferences.d/`, `toolchain-gcc-ppa.pref` or `toolchain-gcc-test.pref`, prevents it.
 A PPA that was already registered is left as it is.
@@ -244,6 +245,7 @@ This fallback is compiler-agnostic - the bare binutils serve any toolchain emitt
 | `-t`, `--targets`        | string  | `'common'` | Space-separated GNU target triplets, or `common`, or `all`                                                                                   |
 | `--list-targets`         | boolean | `0`        | Only print the triplets `--targets` resolves to, without consulting apt. A pure query, and how anything downstream resolves `common`         |
 | `--with-gcc`             | boolean | `1`        | Install `g++-<triplet>` (full toolchain, links C/C++); `0` = bare binutils + libc                                                            |
+| `--gcc-versions`         | string  | `''`       | Space-separated GCC majors to install for each target; empty = the distribution's default major - see below                                  |
 | `-l`, `--list-available` | boolean | `0`        | Only list the cross target triplets available on this host, restricted to `--targets`. Use `--targets=all` for every triplet the host offers |
 | `--list-installed`       | boolean | `0`        | Only list the cross target triplets already installed, restricted to `--targets` when that is given explicitly.                              |
 | `-s`, `--silent`         | boolean | `1`        | Suppress log output                                                                                                                          |
@@ -251,9 +253,15 @@ This fallback is compiler-agnostic - the bare binutils serve any toolchain emitt
 
 Boolean values accept `y|yes|1|true` / `n|no|0|false` (case-insensitive).
 
+**`--gcc-versions` installs `g++-<N>-<triplet>` for each major it names**, which provides `<triplet>-g++-<N>`.  
+The unversioned `<triplet>-gcc`, `-g++`, `-gcov` and `-gcov-tool` are then `update-alternatives` links to the highest major installed that way.
+When the distribution's `gcc-<triplet>` or `g++-<triplet>` is installed, those commands are its own: the script leaves them alone, with a warning.  
+A major `apt` does not offer for a target is an error, without the binutils fallback, and so is combining the option with `--with-gcc=no`.
+
 Availability is host/arch dependent, so a package `apt` does not offer is skipped with a warning.
 One it offers and cannot install, after a failed download for instance, fails the run.  
 A refresh of the apt index that fails, for any source, is a warning; a requested package missing from the index is then an error, and so is `--targets=all`.  
+A package built from a GCC trunk snapshot is installed with a warning, as [gcc.sh](#gccsh) does.  
 Targets without a cross-`g++` automatically use the binutils + libc fallback. Which ones depends on the Ubuntu release, here on `amd64`:
 
 | Ubuntu       | With a cross-`g++` | Without                                                       |
@@ -282,6 +290,7 @@ Nothing else in the repository repeats it: the workflows pass `common` through a
 ```bash
 sudo ./binutils.sh --list-available --targets=all
 sudo ./binutils.sh --targets='powerpc64le-linux-gnu s390x-linux-gnu'
+sudo ./binutils.sh --targets=common --gcc-versions="$(./gcc.sh --list-installed)"
 sudo ./binutils.sh --targets='aarch64-linux-gnu' --with-gcc=no   # bare binutils + libc only
 
 ./binutils.sh --list-installed                                   # what this host already carries
