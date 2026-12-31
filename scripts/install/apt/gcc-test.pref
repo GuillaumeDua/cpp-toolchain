@@ -1,0 +1,12 @@
+Explanation: Limits this PPA to the packages built from a gcc-<major> source, or from the gcc-<major>-cross and gcc-<major>-cross-ports ones that hold the cross compilers.
+Explanation: The first record that matches a package wins, so this one has to precede the wildcard.
+Explanation: `:any` keeps the i386 runtime libraries in step with the native ones, as multiarch requires.
+Package: src:/^gcc-[0-9]+(-cross(-ports)?)?$/:any
+Pin: release o=LP-PPA-ubuntu-toolchain-r-test
+Pin-Priority: 500
+
+Explanation: Whatever else this PPA carries is not for an unrelated `apt upgrade` to install.
+Explanation: Priority 1 leaves a package installable where nothing else provides it.
+Package: *
+Pin: release o=LP-PPA-ubuntu-toolchain-r-test
+Pin-Priority: 1

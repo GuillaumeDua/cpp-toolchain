@@ -52,7 +52,7 @@ No image is pushed and a PR needs no credentials, so the gate also works for PRs
 A break in either variant fails the gate.
 
 `BINUTILS_TARGETS` is consumed at the tail of `build`, so changing it re-parents every stage above it: the cross-arch `static-analysis` / `documentation` / `dev` can hit no cache and reinstall their packages in full, for package sets the normal variant has already built.
-A PR therefore gates the cross toolchain itself, through `build` and `validate-build`.
+A PR therefore gates the cross toolchain itself, through `build` and `validate-build`; the validate stages of the other three run on a push to `main` and before a publication.
 Build the three locally, as below, when you change what they install.
 
 It then runs the **images validation gate** - the `validate-build` and `validate-runtime` stages, which assert that every toolchain package still comes from the repository that owns it, and that a binary compiled in `build` still runs on `runtime`.  
@@ -89,7 +89,7 @@ The heavy `build` layer is produced once and reused by `static-analysis` / `docu
 
 ## Approving a new Ubuntu release
 
-Every update Renovate finds arrives as a pull request ([Dependency updates](README.md#dependency-updates)), except a new Ubuntu release of the base image (`ubuntu:24.04` to `ubuntu:26.04`).
+Every update Renovate finds arrives as a pull request ([Dependency updates](README.md#dependency-updates)), except a new Ubuntu release of the base image (`ubuntu:26.04` to `ubuntu:28.04`).
 Renovate lists that one on the [Dependency Dashboard](https://github.com/GuillaumeDua/cpp-toolchain/issues/16) and opens its pull request only once its box is ticked there.
 
 The compilers and CMake come from third-party apt repositories that publish per Ubuntu codename, and the build gate fails until each serves the new one.
@@ -97,12 +97,12 @@ Tick the box once all three do:
 
 | Repository | Serves for the new codename |
 | ---------- | --------------------------- |
-| [ppa:ubuntu-toolchain-r/test](https://launchpad.net/~ubuntu-toolchain-r/+archive/ubuntu/test) | a release, not a dated trunk snapshot, of every major `GCC_VERSIONS` names |
+| [ppa:ubuntu-toolchain-r/ppa](https://launchpad.net/~ubuntu-toolchain-r/+archive/ubuntu/ppa) or [ppa:ubuntu-toolchain-r/test](https://launchpad.net/~ubuntu-toolchain-r/+archive/ubuntu/test) | a release, not a dated trunk snapshot, of every major `GCC_VERSIONS` names |
 | [apt.llvm.org](https://apt.llvm.org) | every major `LLVM_VERSIONS` names |
 | [apt.kitware.com](https://apt.kitware.com) | the version `CMAKE_VERSION` pins |
 
 The pull request Renovate then opens needs one more commit, moving two lookups in [renovate.json](renovate.json) to the new codename:
-the `suite` in the `Kitware/CMake` rule's `registryUrls`, and the `distro_series` in the `toolchain-ppa-gcc` custom datasource's URL.
+the `suite` in the `Kitware/CMake` rule's `registryUrls`, and, in the `toolchain-ppa-gcc` custom datasource's URL, the `distro_series` and the PPA that serves GCC for it.
 Renovate moves neither, and until they move, CMake and GCC updates are looked up for the previous release.
 
 ## The repository's dev container

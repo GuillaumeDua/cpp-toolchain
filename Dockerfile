@@ -10,9 +10,9 @@
 #
 #   The stages form a diamond rather than a chain: `static-analysis` and `documentation` both sit on
 #   `build`, and `dev` inherits `static-analysis` and installs the documentation tools on top.
-#   `dev` is last in the file, so a bare `docker build .` builds it.
+#   The file ends with an unnamed `FROM dev`, so a bare `docker build .` builds `dev`.
 #
-#   Two further stages, validate-build and validate-runtime, are the image validation gate.
+#   The validate-* stages are the image validation gate.
 #   Nothing published inherits them - see docs/IMAGES_VALIDATION.md.
 #
 #   SSH remote access is an opt-in extra layer, built separately on top of the `dev` image via
@@ -37,34 +37,34 @@
 # Base image.
 #   Tracked by its own renovate.json manager rather than the annotation above,
 #   because a digest pin needs currentValue and currentDigest captured separately.
-ARG BASE_IMAGE=ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+ARG BASE_IMAGE=ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
 
 # Ubuntu archive snapshot (https://snapshot.ubuntu.com).
 #   freezes apt to a point in time, so the distro packages installed below resolve identically on every rebuild without pinning each one.
 #   The only pin Renovate cannot own - a datasource must enumerate available versions,
 #   and the service accepts any timestamp without publishing an index.
 #   Bumped by .github/workflows/ubuntu-snapshot.yml.
-ARG UBUNTU_SNAPSHOT=20261025T000000Z
+ARG UBUNTU_SNAPSHOT=20261225T000000Z
 
-# GCC, from ppa:ubuntu-toolchain-r/test.
+# GCC, from ppa:ubuntu-toolchain-r/ppa.
 #   Only major versions exist as packages (g++-15).
 #   Renovate reads the PPA's published sources (renovate.json's `toolchain-ppa-gcc` custom datasource) rather than gcc-mirror's release tags:
 #   the PPA can serve a major as a dated trunk snapshot (16-20260315) months after upstream tagged its release,
 #   and the datasource proposes a major only once the PPA serves a release of it.
-#   Its `distro_series` has to move with BASE_IMAGE's Ubuntu release.
+#   The PPA and the `distro_series` in its URL have to move with BASE_IMAGE's Ubuntu release.
 # renovate: datasource=custom.toolchain-ppa-gcc depName=gcc-mirror/gcc
 ARG GCC_VERSIONS=15
 
 # LLVM/Clang, from apt.llvm.org.
 #   Major only, released tags only - llvm-project publishes release candidates (llvmorg-23.1.0-rc1) that would otherwise propose a major the apt repo lacks.
 # renovate: datasource=github-releases depName=llvm/llvm-project extractVersion=^llvmorg-(?<version>\d+)\.\d+\.\d+$
-ARG LLVM_VERSIONS=22
+ARG LLVM_VERSIONS=23
 
 # include-what-you-use, built from source by scripts/build/iwyu.sh.
 #   One release builds against one clang major, so this moves with LLVM_VERSIONS above.
 #   A bump of one without the other fails the compile rather than shipping a mismatch.
 # renovate: datasource=github-tags depName=include-what-you-use/include-what-you-use
-ARG IWYU_VERSION=0.26
+ARG IWYU_VERSION=0.27
 
 # CMake, from apt.kitware.com.
 #   Renovate reads the apt index cmake.sh installs from, so it proposes a version only once Kitware has packaged it.
@@ -72,10 +72,10 @@ ARG IWYU_VERSION=0.26
 #   renovate.json's Kitware/CMake rule names the index, and its suite has to move with BASE_IMAGE's Ubuntu release.
 #   extractVersion keeps the upstream x.y.z of an apt version, which cmake.sh resolves back against `apt-cache madison`.
 # renovate: datasource=deb depName=Kitware/CMake extractVersion=^(?<version>\d+\.\d+\.\d+)-0kitware
-ARG CMAKE_VERSION=4.5.1
+ARG CMAKE_VERSION=4.5.2
 
 # Ninja, from the pre-built binary upstream publishes per platform.
-#   The archive's `ninja-build` is 1.11.1, from August 2022, and the snapshot above freezes it there.
+#   The archive's `ninja-build` stays at the version its Ubuntu release shipped, and the snapshot above freezes it there.
 # renovate: datasource=github-releases depName=ninja-build/ninja extractVersion=^v(?<version>\d+\.\d+\.\d+)$
 ARG NINJA_VERSION=1.13.2
 
@@ -84,7 +84,7 @@ ARG NINJA_VERSION=1.13.2
 ARG VCPKG_VERSION=2026.10.16
 
 # renovate: datasource=pypi depName=conan
-ARG CONAN_VERSION=2.35.0
+ARG CONAN_VERSION=2.36.0
 
 # Doxygen tags use underscores (Release_1_18_0) while the download asset uses dots - doxygen.sh derives both.
 # renovate: datasource=github-releases depName=doxygen/doxygen versioning=regex:^Release_(?<major>\d+)_(?<minor>\d+)_(?<patch>\d+)$
@@ -102,7 +102,7 @@ ARG BUILD2_VERSION=0.18.1
 #   Matched by its own renovate.json manager: a digest pin needs currentDigest rather than
 #   currentValue, which the annotation manager above cannot express.
 # renovate: datasource=git-refs depName=https://github.com/ohmyzsh/ohmyzsh currentValue=master
-ARG OHMYZSH_COMMIT=00c141115932577ef6b619e18e9238bf3ffdb283
+ARG OHMYZSH_COMMIT=aa66aabd6b64e90c66d9e177bcd0d8e01c0201a5
 
 # renovate: datasource=github-tags depName=romkatv/powerlevel10k extractVersion=^v(?<version>.+)$
 ARG POWERLEVEL10K_VERSION=1.21.0
@@ -205,6 +205,7 @@ ARG TOOLCHAIN_TMP_DIR
 COPY ./scripts/lib/shared.sh ${TOOLCHAIN_TMP_DIR}/lib/shared.sh
 
 COPY ./scripts/install/gcc.sh  ${TOOLCHAIN_TMP_DIR}/scripts/gcc.sh
+COPY ./scripts/install/apt/gcc* ${TOOLCHAIN_TMP_DIR}/scripts/apt/
 COPY ./scripts/install/llvm.sh ${TOOLCHAIN_TMP_DIR}/scripts/llvm.sh
 WORKDIR ${TOOLCHAIN_TMP_DIR}
 ARG LLVM_VERSIONS
@@ -245,8 +246,6 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
         gpg gpg-agent gnupg                                 \
         software-properties-common lsb-release apt-utils    \
         python3                                             \
-   && add-apt-repository -y ppa:ubuntu-toolchain-r/test     \
-   && apt-get update -qqy && apt-get install -qqy --no-install-recommends \
         wget openssh-client                                 \
         sudo tzdata curl libssl-dev                         \
         less tar zip unzip gzip                             \
@@ -321,17 +320,23 @@ RUN \
     && /opt/vcpkg/bootstrap-vcpkg.sh -disableMetrics            \
     && ln -s /opt/vcpkg/vcpkg /usr/local/bin/vcpkg
 ARG CONAN_VERSION
+# conan through pipx, which works around pip's "error: externally-managed-environment".
+#   pipx defaults to the installing user's ~/.local, which is /root/.local here: off the image's PATH,
+#   and unreadable for any other user. PIPX_HOME and PIPX_BIN_DIR move the venv to /opt and the command to /usr/local/bin.
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
-    # conan (with work-around for pip "error: externally-managed-environment")
     apt-get update -qqy && apt-get install -qqy --no-install-recommends \
         pipx                                                    \
-    && (pipx install "conan==${CONAN_VERSION}" > /dev/null) \
+    && (PIPX_HOME=/opt/pipx PIPX_BIN_DIR=/usr/local/bin pipx install "conan==${CONAN_VERSION}" > /dev/null) \
     && rm -rf /var/lib/apt/lists/*
 
 # C++ toolchain: GNU/GCC
-#   apt-get update here: gcc.sh only refreshes lists when it has to add the ubuntu-toolchain-r PPA,
-#   which the `runtime` stage already registered, so it relies on a populated apt cache.
+#   The apt-get update below fails the build when any source fails to refresh; gcc.sh's own refresh does not.
+#   gcc.sh only needs its PPA to have an index, and the lists were wiped above,
+#   so a failed Ubuntu archive would leave no index for libc6-dev-i386, which gcc-<N>-multilib depends on.
+#   Multilib is requested explicitly on amd64, the only architecture here that has it:
+#   gcc.sh skips a default request it cannot serve, and a download that fails once would publish an image without -m32.
 COPY ./scripts/install/gcc.sh ${TOOLCHAIN_TMP_DIR}/scripts/gcc.sh
+COPY ./scripts/install/apt/gcc* ${TOOLCHAIN_TMP_DIR}/scripts/apt/
 WORKDIR ${TOOLCHAIN_TMP_DIR}
 ARG GCC_VERSIONS
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
@@ -339,7 +344,8 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     && script_path=${TOOLCHAIN_TMP_DIR}/scripts/gcc.sh                        \
     && echo -e "[C++ toolchain] Installing GCC_VERSIONS=[$GCC_VERSIONS] ..."  \
     && chmod +x ${script_path}                                               \
-    && ${script_path} --silent=yes --alias=yes --versions="$GCC_VERSIONS"
+    && multilib=$([[ "$(dpkg --print-architecture)" == amd64 ]] && echo yes || echo no) \
+    && ${script_path} --silent=yes --alias=yes --multilib=${multilib} --versions="$GCC_VERSIONS"
 
 # C++ toolchain: LLVM/Clang (https://apt.llvm.org/)
 #   `--mode=minimalistic`: the compilers and their runtimes (libc++, sanitizers, OpenMP), nothing else.
@@ -370,9 +376,9 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
         && ${script_path} --silent=yes --versions="$BUILD2_VERSION";                          \
     fi
 
-# C++ toolchain: per-target cross toolchain(s) via g++-<triplet>
+# C++ toolchain: per-target cross toolchain(s) via g++-<major>-<triplet>, for the majors GCC_VERSIONS resolves to
 #   Pulls cross binutils + libc + libgcc + libstdc++, so C/C++ cross-compilation links; clang auto-detects it.
-#   Falls back to bare binutils + cross-libc where no cross-g++ exists.
+#   A target that has no cross-g++ of one of those majors fails the build.
 #   Owned by binutils.sh, not gcc.sh (which owns --multilib).
 #   Kept last in the stage so it is a single opt-in layer on top of the shared toolchain:
 #       BINUTILS_TARGETS='' (the default) installs nothing - the lean/normal variant - while a triplet list builds the cross-arch variant.
@@ -383,7 +389,8 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     script_path=${TOOLCHAIN_TMP_DIR}/scripts/binutils.sh;                                              \
     echo -e "[C++ toolchain] Installing cross toolchains BINUTILS_TARGETS=[$BINUTILS_TARGETS] ...";    \
     chmod +x ${script_path}                                                                            \
-    && ${script_path} --silent=yes --targets="$BINUTILS_TARGETS"                                       \
+    && gcc_versions=$(${TOOLCHAIN_TMP_DIR}/scripts/gcc.sh --list-installed --versions="$GCC_VERSIONS") \
+    && ${script_path} --silent=yes --targets="$BINUTILS_TARGETS" --gcc-versions="${gcc_versions}"      \
     && rm -rf /var/lib/apt/lists/*
 
 # Cleanup (keeps the published `build` image lean; `dev` re-runs `apt-get update` on top)
@@ -415,7 +422,7 @@ ARG BINUTILS_TARGETS
 COPY ./scripts/ /opt/cpp-toolchain-scripts/
 COPY ./test/cxx_runtime.cpp /opt/cpp-toolchain-scripts/checks/details/
 # This stage compiles and inspects; it executes nothing.
-#   Every tree it produces is either run in `runtime`, the only place that proves anything, or not runnable (`cross`).
+#   Every tree it produces is either run in `runtime`, the only place that proves anything, or not runnable there (`libstdcxx-cross`, `libstdcxx-m32`).
 #   It leaves the standard libraries it compiled against behind,
 #   so the stage that runs the binaries can name the missing library rather than only an unresolved symbol.
 RUN apt-get update -qqy --error-on=any                                                                      \
@@ -425,6 +432,9 @@ RUN apt-get update -qqy --error-on=any                                          
     && bash /opt/cpp-toolchain-scripts/checks/details/cxx-runtime.sh inspect /validate                      \
     && bash /opt/cpp-toolchain-scripts/checks/details/cxx-stdlib-parity.sh record /validate/stdlib.expected \
     && rm -rf /var/lib/apt/lists/*
+# Not root: a conan under /root answers for root alone. HOME, because conan creates its cache before it answers.
+USER nobody
+RUN HOME=/tmp conan --version
 
 # The binaries are built by `build` and executed here,
 #   the only arrangement that proves what `runtime` ships can still run what `build` produces.
@@ -506,12 +516,11 @@ CMD ["/bin/bash"]
 # Stage: validate-static-analysis - the command half of the gate, on the stage that installs
 #   analyzers over an already-registered toolchain. See docs/IMAGES_VALIDATION.md
 #
-#   Here rather than appended after `dev`, for the reason validate-build sits where it does:
-#   `dev` has to stay the last stage in the file so a bare `docker build .` builds it.
 #   Reads and exits, so it needs neither an apt index nor the test sources validate-build copies.
 # ---------------------------------------------------------------------------------------------
 FROM static-analysis AS validate-static-analysis
 SHELL ["/bin/bash", "-c"]
+ARG BINUTILS_TARGETS
 COPY ./scripts/ /opt/cpp-toolchain-scripts/
 RUN bash /opt/cpp-toolchain-scripts/checks/details/toolchain-commands.sh
 
@@ -571,6 +580,7 @@ CMD ["/bin/bash"]
 # ---------------------------------------------------------------------------------------------
 FROM documentation AS validate-documentation
 SHELL ["/bin/bash", "-c"]
+ARG BINUTILS_TARGETS
 COPY ./scripts/ /opt/cpp-toolchain-scripts/
 RUN bash /opt/cpp-toolchain-scripts/checks/details/toolchain-commands.sh
 
@@ -596,7 +606,9 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
         gdb                                                 \
         subversion                                          \
         nano vim                                            \
-        docker-compose jq ripgrep                           \
+        docker-compose-v2 jq ripgrep                        \
+    # The package ships Compose as a docker CLI plugin, and this image has no docker CLI. The plugin also runs on its own.
+    && ln -s /usr/libexec/docker/cli-plugins/docker-compose /usr/local/bin/docker-compose \
     && rm -rf /var/lib/apt/lists/*
 
 # Documentation: Doxygen pre-built binary, for the same reason graphviz is installed above.
@@ -655,3 +667,15 @@ RUN apt-get clean \
 WORKDIR /
 
 CMD ["/bin/bash"]
+
+# ---------------------------------------------------------------------------------------------
+# Stage: validate-dev - the same check over the packages `dev` installs. See docs/IMAGES_VALIDATION.md
+# ---------------------------------------------------------------------------------------------
+FROM dev AS validate-dev
+SHELL ["/bin/bash", "-c"]
+ARG BINUTILS_TARGETS
+COPY ./scripts/ /opt/cpp-toolchain-scripts/
+RUN bash /opt/cpp-toolchain-scripts/checks/details/toolchain-commands.sh
+
+# A build that names no target builds the last stage in the file, which would otherwise be the check above.
+FROM dev

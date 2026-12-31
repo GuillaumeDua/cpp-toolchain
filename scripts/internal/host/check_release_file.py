@@ -49,13 +49,14 @@ CROSS_STAGES = ("build", "static-analysis", "documentation", "dev")  # runtime h
 # those name what gets published and recorded as a digest, and a validate stage is neither.
 # The cross variant has no `runtime`, hence no validate-runtime.
 #
-# The two command checks are normal-variant only. What they catch is apt resolving a dependency and
-# dpkg placing a file, neither of which varies by target architecture, while a pull request builds
-# the cross variant no further than `build` - naming them here would pull the whole cross tail into
-# every pull request for an answer the normal variant already gave.
+# The command checks above `build` run on the cross variant too: a package installed there can
+# overwrite a cross command, which the normal variant does not have.
+# A pull request builds the cross variant no further than `build`, so docker-build.yml names
+# validate-build there instead of this list, which would pull the whole cross tail in.
 VALIDATE_NORMAL_STAGES = ("validate-build", "validate-runtime",
-                          "validate-static-analysis", "validate-documentation")
-VALIDATE_CROSS_STAGES = ("validate-build",)
+                          "validate-static-analysis", "validate-documentation", "validate-dev")
+VALIDATE_CROSS_STAGES = ("validate-build",
+                         "validate-static-analysis", "validate-documentation", "validate-dev")
 
 STAGE_LISTS = {
     "normal": NORMAL_STAGES,
@@ -237,8 +238,8 @@ def validate(path, data):
                         errors.append(f"versions.{group}.{name}: expected a non-empty string")
 
     # `introduced:` says which stage first carries each component, and is a superset of `versions:`
-    # rather than a mirror of it: a component whose version no package states - vcpkg, conan and
-    # doxygen are installed outside apt - still has a stage.
+    # rather than a mirror of it: a component that cannot state its version - vcpkg, which
+    # dpkg does not own and which answers with a date - still has a stage.
     # It is keyed per component, so a library's `-abi`, `-cxxabi` and `-package` keys fold onto their package
     # instead of repeating its stage three times.
     introduced = data.get("introduced")

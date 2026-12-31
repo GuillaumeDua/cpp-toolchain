@@ -26,16 +26,16 @@ label(){
 }
 
 # Which implementation a tree is compiled against, from the tree it is compiled into.
-#   Each tree is named after the standard library it holds, spelled the way the rest of the repository does:
+#   A tree is named `<stdlib>[-<variant>]`, no variant meaning the native ABI.
+#   The standard library is spelled the way the rest of the repository does:
 #   a directory carrying `+` is awkward wherever a path is globbed or handed to COPY.
 #   The directory is also what `label` reports, so a binary landing in the wrong tree fails both passes.
-#   `cross/` answers nothing:
-#       it is linked and inspected, never run, and its libstdc++ is the target's rather than this image's.
+#   Any other name is an error: a tree with no expectation would pass whatever it links.
 expected_stdlib_for(){
     case "$(basename -- "$1")" in
-        libstdcxx ) echo 'libstdc++' ;;
-        libcxx )    echo 'libc++' ;;
-        * )         echo '' ;;
+        libstdcxx | libstdcxx-* ) echo 'libstdc++' ;;
+        libcxx )                  echo 'libc++' ;;
+        * )                       return 1 ;;
     esac
 }
 
@@ -44,7 +44,6 @@ soname_pattern_for(){
     case "$1" in
         libstdc++ ) echo 'libstdc\+\+\.so' ;;
         libc++ )    echo 'libc\+\+\.so' ;;
-        * )         echo 'lib(stdc\+\+|c\+\+)\.so' ;;
     esac
 }
 
@@ -141,6 +140,21 @@ do_compile(){
         compile_for_compiler "clang++-${major}" "${root}/libcxx" '-stdlib=libc++'
     done
 
+    # The majors the build argument names, not every installed one:
+    #   the distribution's own GCC comes with build-essential, without its multilib packages.
+    # No build argument means a checkout rather than an image, where nothing promises multilib or a cross compiler of a given major.
+    local requested_majors=()
+    if [ -n "${GCC_VERSIONS:-}" ]; then
+        mapfile -t requested_majors < <(bash "${install_scripts_dir}/gcc.sh" --list-installed --versions="${GCC_VERSIONS}")
+        [ "${#requested_majors[@]}" -gt 0 ] \
+          || fail "no installed GCC matches GCC_VERSIONS=[${GCC_VERSIONS}], so neither -m32 nor the cross compilers of those majors were checked"
+    fi
+    if [ "$(host_architecture)" = 'amd64' ]; then
+        for major in "${requested_majors[@]}"; do
+            compile_for_compiler "g++-${major}" "${root}/libstdcxx-m32" '-m32'
+        done
+    fi
+
     # The build argument may name an alias such as `common`, so binutils.sh resolves it.
     # Still the build argument rather than what is installed:
     #   that is what turns a silently skipped target into a missing compiler here.
@@ -148,7 +162,10 @@ do_compile(){
     mapfile -t targets < <(bash "${install_scripts_dir}/binutils.sh" --list-targets --targets="${BINUTILS_TARGETS:-}")
     local target
     for target in "${targets[@]}"; do
-        compile_for_compiler "$(cross_compiler_for "${target}")" "${root}/cross"
+        compile_for_compiler "$(cross_compiler_for "${target}")" "${root}/libstdcxx-cross"
+        for major in "${requested_majors[@]}"; do
+            compile_for_compiler "$(cross_compiler_for "${target}")-${major}" "${root}/libstdcxx-cross"
+        done
     done
 }
 
@@ -165,16 +182,18 @@ do_inspect(){
     mapfile -t binaries < <(list_binaries "$1")
     [ "${#binaries[@]}" -gt 0 ] || die "no binary found under [$1]"
 
-    local binary expected pattern described
+    local binary expected pattern
     for binary in "${binaries[@]}"; do
-        expected=$(expected_stdlib_for "$(dirname -- "${binary}")")
+        if ! expected=$(expected_stdlib_for "$(dirname -- "${binary}")"); then
+            fail "[$(label "${binary}")] is in a tree that names no known standard library"
+            continue
+        fi
         pattern=$(soname_pattern_for "${expected}")
-        described="${expected:-a C++ runtime}"
 
         if readelf -d "${binary}" 2>/dev/null | grep -qE "NEEDED.*${pattern}"; then
-            pass "[$(label "${binary}")] declares ${described} as NEEDED"
+            pass "[$(label "${binary}")] declares ${expected} as NEEDED"
         else
-            fail "[$(label "${binary}")] has no ${described} in NEEDED - linked statically, or against the other implementation?"
+            fail "[$(label "${binary}")] has no ${expected} in NEEDED - linked statically, or against the other implementation?"
         fi
     done
 }
@@ -188,7 +207,10 @@ do_run(){
     for binary in "${binaries[@]}"; do
         local name expected
         name=$(label "${binary}")
-        expected=$(expected_stdlib_for "$(dirname -- "${binary}")")
+        if ! expected=$(expected_stdlib_for "$(dirname -- "${binary}")"); then
+            fail "[${name}] is in a tree that names no known standard library"
+            continue
+        fi
 
         local unresolved
         unresolved=$(ldd "${binary}" 2>/dev/null | grep 'not found')
@@ -208,7 +230,7 @@ do_run(){
         fi
         # The payload reports what it was compiled against, so the tree it was compiled into is held to it.
         # A `-stdlib=libc++` falling back to libstdc++ prints a well-formed line, and only this tells the two apart.
-        if [ -n "${expected}" ] && ! grep -q "^stdlib=${expected} " <<< "${output}"; then
+        if ! grep -q "^stdlib=${expected} " <<< "${output}"; then
             fail "[${name}] was built for ${expected} but reports: ${output}"
             continue
         fi

@@ -275,7 +275,7 @@ docker build -t cpp-toolchain:dev . \
 | OPT_IN_INTEGRATE_BUILD2 | `no` | installs the build2 toolchain, from upstream's binary package or from source | `yes` |
 
 The *pinned* defaults are the `ARG` block at the top of the [Dockerfile](../Dockerfile), and every release note lists the values that release shipped.
-`BINUTILS_TARGETS` on any `--target` build produces the cross-arch flavor of that stage - see [Cross-compilation](CROSS-COMPILATION.md).
+`BINUTILS_TARGETS` on any `--target` build produces the cross-arch flavor of that stage, with the GCC majors `GCC_VERSIONS` resolves to - see [Cross-compilation](CROSS-COMPILATION.md).
 The two `OPT_IN_INTEGRATE_*` arguments install on `y`, `yes`, `1` or `true`, in any case; every other value leaves the tool out, the `no` default included.
 
 ## Choosing a compiler version

@@ -59,7 +59,7 @@
       "format": "html"
     },
     "toolchain-ppa-gcc": {
-      "defaultRegistryUrlTemplate": "https://api.launchpad.net/1.0/~ubuntu-toolchain-r/+archive/ubuntu/test?ws.op=getPublishedSources&source_name=gcc-&distro_series=https://api.launchpad.net/1.0/ubuntu/noble&status=Published",
+      "defaultRegistryUrlTemplate": "https://api.launchpad.net/1.0/~ubuntu-toolchain-r/+archive/ubuntu/ppa?ws.op=getPublishedSources&source_name=gcc-&distro_series=https://api.launchpad.net/1.0/ubuntu/resolute&status=Published",
       "format": "json",
       "transformTemplates": [
         "{\"releases\": [entries[$match(source_package_name, /^gcc-[0-9]+$/) and $match(source_package_version, /^[0-9]+\\.[0-9]+\\.[0-9]+-/)].{\"version\": $substringAfter(source_package_name, \"gcc-\"), \"releaseTimestamp\": date_published}]}"
@@ -82,7 +82,7 @@
       "description": "Looks CMake up in the apt index it is installed from - the Dockerfile comment above CMAKE_VERSION gives the reason. depName stays Kitware/CMake, the key render_manifest.py and the releases/v*.yaml records use, so only the looked-up package changes. sourceUrl gives Renovate the changelog link the deb datasource does not provide",
       "matchDepNames": ["Kitware/CMake"],
       "overridePackageName": "cmake",
-      "registryUrls": ["https://apt.kitware.com/ubuntu?suite=noble&components=main&binaryArch=amd64"],
+      "registryUrls": ["https://apt.kitware.com/ubuntu?suite=resolute&components=main&binaryArch=amd64"],
       "sourceUrl": "https://github.com/Kitware/CMake"
     },
     {

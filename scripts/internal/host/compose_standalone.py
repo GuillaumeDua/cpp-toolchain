@@ -15,6 +15,9 @@ reading bare words where the scan reads command positions.
 
 A script that sources nothing composes to itself, and is held to that same check.
 
+A script that calls apt_file also carries the files it reads: those of the apt/ directory beside it
+named for the script, `gcc.*` and `gcc-*` for gcc.sh.
+
 Usage:
     python3 scripts/internal/host/compose_standalone.py scripts/install/gcc.sh > install_gcc.sh
     python3 scripts/internal/host/compose_standalone.py --all <out-dir> <source-dir>
@@ -137,6 +140,27 @@ def needed_prelude(prelude, wanted, bodies, script_text):
     return "\n\n".join(kept)
 
 
+def apt_files_of(script):
+    """The files of the apt/ directory beside `script` that are named for it."""
+    directory = script.parent / "apt"
+    return sorted({*directory.glob(f"{script.stem}.*"), *directory.glob(f"{script.stem}-*")})
+
+
+def embedded_apt_file(files):
+    """An apt_file() that prints `files` from its own body."""
+    arms = []
+    for path in files:
+        content = path.read_text(encoding="utf-8").rstrip("\n")
+        arms.append(f"        {path.name} ) cat <<'APT_FILE'\n{content}\nAPT_FILE\n            ;;\n")
+    return ("# The files of scripts/install/apt/ this script reads.\n"
+            "apt_file(){\n"
+            '    case "$1" in\n'
+            + "".join(arms)
+            + '        * ) echo "no apt file named [$1]" >&2; return 1 ;;\n'
+            "    esac\n"
+            "}")
+
+
 def check_helpers_carried(composed, bodies):
     """Refuse `composed` if it names a helper of `bodies` that it does not define.
 
@@ -154,8 +178,11 @@ def check_helpers_carried(composed, bodies):
                          " - a call position calls() does not read")
 
 
-def compose(script_text):
-    """`script_text` with its `source` line replaced by the library helpers it needs."""
+def compose(script_text, apt_files=()):
+    """`script_text` with its `source` line replaced by the library helpers it needs.
+
+    `apt_files` are the paths apt_file() answers for in the result.
+    """
     library = LIBRARY.read_text(encoding="utf-8")
     bodies = dict(declarations(library))
 
@@ -181,14 +208,19 @@ def compose(script_text):
             break
         wanted = grown
 
+    if "apt_file" in wanted:
+        if not apt_files:
+            raise SystemExit("::error::the script calls apt_file() and apt/ holds no file named for it")
+        bodies["apt_file"] = embedded_apt_file(apt_files)
+
     inlined = ["# Inlined from scripts/lib/shared.sh by scripts/internal/host/compose_standalone.py."]
     prelude = needed_prelude(library[:PRELUDE_END.search(library).start()], wanted, bodies,
                              script_text)
     if prelude:
         inlined += [prelude, ""]
-    for name, body in declarations(library):
+    for name, _ in declarations(library):
         if name in wanted:
-            inlined += [body, ""]
+            inlined += [bodies[name], ""]
 
     # A function, not a string: the helper bodies carry backslash sequences - `\1` in soname_of's
     # sed expression - that re.sub would read as group references in a replacement template.
@@ -212,7 +244,8 @@ def main():
         raise SystemExit(f"::error::{LIBRARY} not found")
 
     if not arguments.all:
-        print(compose(pathlib.Path(arguments.script).read_text(encoding="utf-8")), end="")
+        script = pathlib.Path(arguments.script)
+        print(compose(script.read_text(encoding="utf-8"), apt_files_of(script)), end="")
         return
 
     out_dir = pathlib.Path(arguments.all)
@@ -224,7 +257,7 @@ def main():
     # unable to collide.
     for path in sorted(pathlib.Path(arguments.script).glob("*.sh")):
         composed = out_dir / f"{path.parent.name}_{path.name}"
-        composed.write_text(compose(path.read_text(encoding="utf-8")), encoding="utf-8")
+        composed.write_text(compose(path.read_text(encoding="utf-8"), apt_files_of(path)), encoding="utf-8")
         composed.chmod(0o755)
         print(f"{path} -> {composed}")
 

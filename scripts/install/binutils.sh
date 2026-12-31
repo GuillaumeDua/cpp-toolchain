@@ -18,8 +18,9 @@ set -eu
 #       That is enough to compile and link C and C++ for the target.
 #       Clang's driver auto-detects the cross-GCC install, so `clang --target=<triplet>` works too (using libstdc++, no extra flags).
 #       This is the "with GCC" cross path.
+#       `--gcc-versions` installs `g++-<major>-<triplet>` instead, for each major it names.
 #
-#   Fallback (targets with no `g++-<triplet>` - e.g. ia64 / hppa64 / loongarch64 / mips-n32 variants, or when `--with-gcc=no`):
+#   Fallback (targets with no `g++-<triplet>` - e.g. hppa64 / mips-n32 variants, or when `--with-gcc=no`):
 #       install `binutils-<triplet>` + `libc6-dev-<debarch>-cross` only.
 #       Enough to compile to objects and inspect/strip, but NOT to link a full C/C++ executable (no target libgcc / libstdc++).
 #       Kept compiler-agnostic - the bare binutils serve any toolchain.
@@ -41,6 +42,7 @@ common_targets='aarch64-linux-gnu arm-linux-gnueabihf riscv64-linux-gnu x86-64-l
 
 arg_targets='common'
 arg_with_gcc=1
+arg_gcc_versions=''
 arg_targets_explicit=0
 arg_list_available=0
 arg_list_installed=0
@@ -69,6 +71,10 @@ help(){
                                     Ex: 'aarch64-linux-gnu powerpc64le-linux-gnu s390x-linux-gnu'
         [ --with-gcc ]            : Install \`g++-<triplet>\` -> full cross toolchain (binutils+libc+libgcc+libstdc++).     Boolean -> default is [1]
                                     When [0], or when no cross-g++ exists: \`binutils-<triplet>\` + \`libc6-dev-<debarch>-cross\` only.
+        [ --gcc-versions ]        : GCC majors to install for each target (space-separated).                                String -> default is ['']
+                                    Empty: the major the distribution defaults to.
+                                    A major apt does not offer for a target is an error.
+                                    Ex: '15 16'
         [ -s | --silent ]         : Run in silent mod.                                                                      Boolean -> default is [1]
         [ -h | --help ]           : Display usage/help
 
@@ -87,6 +93,7 @@ error_diagnosis(){
         echo -e "\t- host architecture:  [$(dpkg --print-architecture 2>/dev/null)]"
         echo -e "\t- targets requested:  [${arg_targets}]"
         echo -e "\t- with gcc:           [${arg_with_gcc}]"
+        echo -e "\t- gcc versions:       [${arg_gcc_versions}]"
     } >&2
 }
 
@@ -139,15 +146,21 @@ triplet_to_deb_arch(){
 
 # --- list targets ---
 #   `-dbg`/`-dev` are debug-symbol / side packages of a target, not targets themselves.
+#   Neither is `binutils-gold-<triplet>`, the gold linker, which Ubuntu 26.04 packages on its own.
 target_triplets(){
-    grep -oP '^binutils-\K.*-linux-gnu.*$' | grep -vE -- '-(dbg|dev)$' | sort -u
+    grep -oP '^binutils-\K.*-linux-gnu.*$' | grep -vE -- '^gold-|-(dbg|dev)$' | sort -u
+}
+
+# The triplets the current apt index offers.
+offered_targets(){
+    apt-cache search --names-only '^binutils-.*-linux-gnu' | awk '{print $1}' | target_triplets
 }
 
 list_available_targets(){
     run_with_retries "${max_attempts}" "refreshing the apt index" \
         apt-get update -q -y -o Acquire::Retries=${max_attempts} \
     || warning "refreshing the apt index failed - the target list below may be incomplete or empty"
-    apt-cache search --names-only '^binutils-.*-linux-gnu' | awk '{print $1}' | target_triplets
+    offered_targets
 }
 
 list_installed_targets(){
@@ -183,7 +196,7 @@ select_targets(){
 # --- options management ---
 
 options_short=s:,t:,l,h
-options_long=silent:,targets:,with-gcc:,help,list-available,list-installed,list-targets
+options_long=silent:,targets:,with-gcc:,gcc-versions:,help,list-available,list-installed,list-targets
 getopt_result=$(getopt -a -n ${this_script_name} --options ${options_short} --longoptions ${options_long} -- "$@")
 
 eval set -- "$getopt_result"
@@ -202,6 +215,10 @@ do
       ;;
     --with-gcc )
       arg_with_gcc="$2"
+      shift 2
+      ;;
+    --gcc-versions )
+      arg_gcc_versions=$(printf '%s' "$2" | tr -s '[:space:]' ' ' | sed 's/^ //; s/ $//')
       shift 2
       ;;
     -l | --list-available )
@@ -242,8 +259,16 @@ arg_list_targets=$(to_boolean "${arg_list_targets}")
 
 arg_with_gcc=$(to_boolean "${arg_with_gcc}")
 
+if [ -n "${arg_gcc_versions}" ]; then
+    [[ "${arg_gcc_versions}" =~ ^[0-9]+( [0-9]+)*$ ]] \
+        || error "invalid --gcc-versions=[${arg_gcc_versions}] - expected space-separated majors"
+    [[ ${arg_with_gcc} == 1 ]] \
+        || error "--gcc-versions=[${arg_gcc_versions}] contradicts --with-gcc=no"
+fi
+
 log "arguments - targets:           [${arg_targets}]"
 log "arguments - with-gcc:          [${arg_with_gcc}]"
+log "arguments - gcc-versions:      [${arg_gcc_versions}]"
 log "arguments - silent:            [${arg_silent}]"
 log "arguments - list-available:    [${arg_list_available}]"
 log "arguments - list-installed:    [${arg_list_installed}]"
@@ -290,34 +315,89 @@ if [[ ${arg_list_available} == 1 ]]; then
 fi
 
 # --- installations ---
-if [ "${arg_targets}" = 'all' ]; then
-    arg_targets=$(list_available_targets | tr '\n' ' ')
-fi
+# A failed refresh is a warning: any one source fails it, and an unrelated broken repository must not block a target apt offers.
+#   What it leaves unknown is fatal instead: a package that reads as not offered, and what `all` stands for.
+# APT::Update::Error-Mode=any: by default a source that fails transiently is a W: line and exit status 0.
+index_is_fresh=1
 run_with_retries "${max_attempts}" "refreshing the apt index" \
-    apt-get update -q -y -o Acquire::Retries=${max_attempts} \
-|| error "refreshing the apt index failed"
+    apt-get update -q -y -o Acquire::Retries=${max_attempts} -o APT::Update::Error-Mode=any \
+|| { index_is_fresh=0; warning "refreshing the apt index failed - the sources that failed keep their previous index, if any"; }
+
+if [ "${arg_targets}" = 'all' ]; then
+    [[ ${index_is_fresh} == 1 ]] || error "cannot tell which targets [all] stands for: refreshing the apt index failed"
+    arg_targets=$(offered_targets | tr '\n' ' ')
+fi
+
+# apt translates the `Candidate:` label.
+is_offered(){
+    LC_ALL=C apt-cache policy "$1" 2>/dev/null | grep -qE '^ +Candidate: [^(]'
+}
+
+# install_if_offered <package> - 0: installed, 1: apt offers no such package.
+#   A package apt offers and cannot install is fatal: skipping it would turn a failed download into a missing toolchain.
+install_if_offered(){
+    if ! is_offered "$1"; then
+        [[ ${index_is_fresh} == 1 ]] || error "cannot tell whether apt offers [$1]: refreshing the apt index failed"
+        return 1
+    fi
+    log "installing [$1] ..."
+    run_with_retries "${max_attempts}" "installing [$1]" \
+        apt-get install -qq -y --no-install-recommends -o Acquire::Retries=${max_attempts} "$1" \
+    || error "installing [$1] failed"
+}
+
+# register_cross_alternatives <target> <major> - the unversioned commands, which no `g++-<major>-<triplet>` ships.
+#   The distribution's `gcc-<triplet>` and `g++-<triplet>` ship those same paths, and dpkg overwrites an alternative without a word:
+#   where one is installed, the commands stay its own.
+register_cross_alternatives(){
+    local target="$1" version="$2"
+    local package command_prefix
+
+    for package in "gcc-${target}" "g++-${target}"; do
+        if [ -n "$(installed_package_version "${package}")" ]; then
+            warning "[${package}] owns the unversioned commands of [${target}], so they do not select GCC ${version}"
+            return 0
+        fi
+    done
+
+    # Debian names the packages with x86-64 and the commands with x86_64.
+    command_prefix="/usr/bin/${target/x86-64/x86_64}"
+    update-alternatives --quiet                                                                                                             \
+            --install "${command_prefix}-gcc"       "${command_prefix##*/}-gcc"       "${command_prefix}-gcc-${version}"       "${version}" \
+            --slave   "${command_prefix}-g++"       "${command_prefix##*/}-g++"       "${command_prefix}-g++-${version}"                    \
+            --slave   "${command_prefix}-gcov"      "${command_prefix##*/}-gcov"      "${command_prefix}-gcov-${version}"                   \
+            --slave   "${command_prefix}-gcov-tool" "${command_prefix##*/}-gcov-tool" "${command_prefix}-gcov-tool-${version}"              \
+        || error "update-alternatives of [${target}] for GCC ${version} failed"
+}
 
 for target in ${arg_targets}; do
+
+    # No fallback for a major named explicitly: bare binutils would not be the compiler asked for.
+    if [ -n "${arg_gcc_versions}" ]; then
+        for version in ${arg_gcc_versions}; do
+            install_if_offered "g++-${version}-${target}" \
+                || error "[g++-${version}-${target}] is not offered by apt"
+            register_cross_alternatives "${target}" "${version}"
+        done
+        continue
+    fi
 
     # Primary: the cross g++ transitively pulls the whole toolchain (binutils + libc + libgcc + libstdc++),
     #   so this single package makes C and C++ cross-compilation actually link,
     #   and Clang auto-detects the cross-GCC install, so `clang --target=${target}` works too.
-    if [[ ${arg_with_gcc} == 1 ]] && run "installing [g++-${target}]" \
-        apt-get install -qq -y --no-install-recommends -o Acquire::Retries=${max_attempts} "g++-${target}"; then
+    if [[ ${arg_with_gcc} == 1 ]] && install_if_offered "g++-${target}"; then
         log "[g++-${target}] installed - full cross toolchain (binutils + libc + libgcc + libstdc++)"
         continue
     fi
     if [[ ${arg_with_gcc} == 1 ]]; then
-        warning "[g++-${target}] unavailable, falling back to binutils + cross-libc only"
+        warning "[g++-${target}] not offered by apt, falling back to binutils + cross-libc only"
     fi
 
     # Fallback: bare cross binutils (+ cross libc, keyed off the Debian arch).
     #   Enough to compile to objects and inspect/strip; NOT to link a full executable (no target libgcc / libstdc++).
     pkg_binutils="binutils-${target}"
-    log "installing [${pkg_binutils}] ..."
-    run_with_retries "${max_attempts}" "installing [${pkg_binutils}]" \
-        apt-get install -qq -y --no-install-recommends -o Acquire::Retries=${max_attempts} "${pkg_binutils}" \
-        || warning "[${pkg_binutils}] not installed, skipping"
+    install_if_offered "${pkg_binutils}" \
+        || warning "[${pkg_binutils}] not offered by apt, skipping"
 
     debarch=$(triplet_to_deb_arch "${target}")
     if [ -z "${debarch}" ]; then
@@ -325,11 +405,12 @@ for target in ${arg_targets}; do
         continue
     fi
     pkg_libc="libc6-dev-${debarch}-cross"
-    log "installing [${pkg_libc}] ..."
-    run_with_retries "${max_attempts}" "installing [${pkg_libc}]" \
-        apt-get install -qq -y --no-install-recommends -o Acquire::Retries=${max_attempts} "${pkg_libc}" \
-        || warning "[${pkg_libc}] not installed, skipping"
+    install_if_offered "${pkg_libc}" \
+        || warning "[${pkg_libc}] not offered by apt, skipping"
 
 done
+
+# An empty target list installs nothing, so it has nothing to report.
+[ -z "${arg_targets}" ] || warn_on_gcc_snapshots
 
 exit 0;
