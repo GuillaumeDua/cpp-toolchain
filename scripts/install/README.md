@@ -89,6 +89,16 @@ A PPA that was already registered is left as it is.
 The PPAs, their pinning rules and their signing key are the `gcc*` files of [apt/](apt/), which the script installs under `/etc/apt/` with a `toolchain-` prefix; the published copy carries them inside.  
 The only package it needs beforehand is `ca-certificates`.
 
+**Do not run `add-apt-repository` for a PPA the script registered.**  
+From Ubuntu 22.04 on, `apt` rejects one repository registered twice with different keys: every `apt` command stops with `Conflicting values set for option Signed-By`, and `gcc.sh` fails too.  
+Deleting the file `add-apt-repository` wrote repairs it:
+
+```bash
+sudo rm /etc/apt/sources.list.d/ubuntu-toolchain-r-ubuntu-*
+```
+
+The other order is safe: the script does not register a PPA that already is.
+
 **`latest-stable` is the newest major the PPAs serve as a release.**  
 A PPA can serve a major as a dated trunk snapshot (`16-20260315-1ubuntu1~24~ppa1`, which reports itself as `16.0.1 (experimental)`) long after upstream released it; `latest` picks that one, `latest-stable` skips it.
 
@@ -242,7 +252,14 @@ Boolean values accept `y|yes|1|true` / `n|no|0|false` (case-insensitive).
 
 Availability is host/arch dependent, so a package `apt` does not offer is skipped with a warning.
 One it offers and cannot install, after a failed download for instance, fails the run.  
-**25 of 32** targets have a cross-`g++`; the 7 without one (`ia64`, `hppa64`, `loongarch64`, and the four mips-`n32` variants) automatically use the binutils + libc fallback.
+A refresh of the apt index that fails, for any source, is a warning; a requested package missing from the index is then an error, and so is `--targets=all`.  
+Targets without a cross-`g++` automatically use the binutils + libc fallback. Which ones depends on the Ubuntu release, here on `amd64`:
+
+| Ubuntu       | With a cross-`g++` | Without                                                       |
+| ------------ | ------------------ | ------------------------------------------------------------- |
+| 20.04, 22.04 | 23 of 30           | `ia64`, `hppa64`, `x86-64`, the four mips-`n32` variants      |
+| 24.04        | 25 of 32           | `ia64`, `hppa64`, `loongarch64`, the four mips-`n32` variants |
+| 26.04        | 18 of 32           | `hppa64`, `sparc`, all twelve mips variants                   |
 
 **CPU, FPU and ABI variants are encoded in the triplet** - there is no separate switch:
 

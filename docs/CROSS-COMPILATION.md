@@ -37,7 +37,7 @@ The `-cross` images carry the live non-x86 ecosystems - ARM 64-bit (servers/embe
 [binutils.sh](../scripts/install/binutils.sh) is where that list lives.
 
 A custom build can name any triplet from `binutils.sh --list-available --targets=all`, or `common` for the published set - **CPU, FPU, ABI and endianness are selected by the triplet itself**, there is no separate switch.  
-See [scripts/install/README.md](../scripts/install/README.md#binutilssh) for the axes, the full option reference, and the 7 triplets (out of 32) that have no cross-`g++` and fall back to bare binutils.
+See [scripts/install/README.md](../scripts/install/README.md#binutilssh) for the axes, the full option reference, and the triplets that have no cross-`g++` and fall back to bare binutils.
 
 ### Capabilities
 
