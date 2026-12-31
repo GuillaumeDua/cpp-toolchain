@@ -19,7 +19,7 @@ set -eu
 #       Clang's driver auto-detects the cross-GCC install, so `clang --target=<triplet>` works too (using libstdc++, no extra flags).
 #       This is the "with GCC" cross path.
 #
-#   Fallback (targets with no `g++-<triplet>` - e.g. ia64 / hppa64 / loongarch64 / mips-n32 variants, or when `--with-gcc=no`):
+#   Fallback (targets with no `g++-<triplet>` - e.g. hppa64 / mips-n32 variants, or when `--with-gcc=no`):
 #       install `binutils-<triplet>` + `libc6-dev-<debarch>-cross` only.
 #       Enough to compile to objects and inspect/strip, but NOT to link a full C/C++ executable (no target libgcc / libstdc++).
 #       Kept compiler-agnostic - the bare binutils serve any toolchain.
@@ -139,15 +139,21 @@ triplet_to_deb_arch(){
 
 # --- list targets ---
 #   `-dbg`/`-dev` are debug-symbol / side packages of a target, not targets themselves.
+#   Neither is `binutils-gold-<triplet>`, the gold linker, which Ubuntu 26.04 packages on its own.
 target_triplets(){
-    grep -oP '^binutils-\K.*-linux-gnu.*$' | grep -vE -- '-(dbg|dev)$' | sort -u
+    grep -oP '^binutils-\K.*-linux-gnu.*$' | grep -vE -- '^gold-|-(dbg|dev)$' | sort -u
+}
+
+# The triplets the current apt index offers.
+offered_targets(){
+    apt-cache search --names-only '^binutils-.*-linux-gnu' | awk '{print $1}' | target_triplets
 }
 
 list_available_targets(){
     run_with_retries "${max_attempts}" "refreshing the apt index" \
         apt-get update -q -y -o Acquire::Retries=${max_attempts} \
     || warning "refreshing the apt index failed - the target list below may be incomplete or empty"
-    apt-cache search --names-only '^binutils-.*-linux-gnu' | awk '{print $1}' | target_triplets
+    offered_targets
 }
 
 list_installed_targets(){
@@ -290,14 +296,18 @@ if [[ ${arg_list_available} == 1 ]]; then
 fi
 
 # --- installations ---
-if [ "${arg_targets}" = 'all' ]; then
-    arg_targets=$(list_available_targets | tr '\n' ' ')
-fi
-# APT::Update::Error-Mode=any: by default a source that fails transiently is a W: line and exit status 0,
-#   and the packages it serves would then read as not offered below.
+# A failed refresh is a warning: any one source fails it, and an unrelated broken repository must not block a target apt offers.
+#   What it leaves unknown is fatal instead: a package that reads as not offered, and what `all` stands for.
+# APT::Update::Error-Mode=any: by default a source that fails transiently is a W: line and exit status 0.
+index_is_fresh=1
 run_with_retries "${max_attempts}" "refreshing the apt index" \
     apt-get update -q -y -o Acquire::Retries=${max_attempts} -o APT::Update::Error-Mode=any \
-|| error "refreshing the apt index failed"
+|| { index_is_fresh=0; warning "refreshing the apt index failed - the sources that failed keep their previous index, if any"; }
+
+if [ "${arg_targets}" = 'all' ]; then
+    [[ ${index_is_fresh} == 1 ]] || error "cannot tell which targets [all] stands for: refreshing the apt index failed"
+    arg_targets=$(offered_targets | tr '\n' ' ')
+fi
 
 # apt translates the `Candidate:` label.
 is_offered(){
@@ -307,7 +317,10 @@ is_offered(){
 # install_if_offered <package> - 0: installed, 1: apt offers no such package.
 #   A package apt offers and cannot install is fatal: skipping it would turn a failed download into a missing toolchain.
 install_if_offered(){
-    is_offered "$1" || return 1
+    if ! is_offered "$1"; then
+        [[ ${index_is_fresh} == 1 ]] || error "cannot tell whether apt offers [$1]: refreshing the apt index failed"
+        return 1
+    fi
     log "installing [$1] ..."
     run_with_retries "${max_attempts}" "installing [$1]" \
         apt-get install -qq -y --no-install-recommends -o Acquire::Retries=${max_attempts} "$1" \
