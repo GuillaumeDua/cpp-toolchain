@@ -107,19 +107,19 @@ flowchart TD
         compile["cxx-runtime.sh compile"]
         libstdcxx["/validate/libstdcxx<br/>g++-N, clang++-N"]
         libcxx["/validate/libcxx<br/>clang++-N -stdlib=libc++"]
-        m32["/validate/m32<br/>g++-N -m32"]
-        cross["/validate/cross<br/>&lt;triplet&gt;-g++"]
+        libstdcxx_m32["/validate/libstdcxx-m32<br/>g++-N -m32"]
+        libstdcxx_cross["/validate/libstdcxx-cross<br/>&lt;triplet&gt;-g++"]
         inspect["cxx-runtime.sh inspect<br/>readelf -d: the expected runtime is NEEDED"]
         record["cxx-stdlib-parity.sh record<br/>/validate/stdlib.expected"]
 
         compile --> libstdcxx
         compile --> libcxx
-        compile --> m32
-        compile --> cross
+        compile --> libstdcxx_m32
+        compile --> libstdcxx_cross
         libstdcxx --> inspect
         libcxx --> inspect
-        m32 --> inspect
-        cross --> inspect
+        libstdcxx_m32 --> inspect
+        libstdcxx_cross --> inspect
     end
 
     subgraph vr["validate-runtime (from runtime)"]
@@ -143,14 +143,15 @@ It is deliberately trivial and deliberately C++98-clean: its job is not to exerc
 | --- | --- | --- | --- |
 | `libstdcxx/` | `g++-N` and `clang++-N`, native | `build` | **`runtime`** |
 | `libcxx/` | `clang++-N -stdlib=libc++`, native | `build` | **`runtime`** |
-| `m32/` | `g++-N -m32`, for the majors `GCC_VERSIONS` names, `amd64` only | `build` | nowhere: `runtime` has no 32-bit libraries |
-| `cross/` | `<triplet>-g++`, foreign architecture | `build` | nowhere yet |
+| `libstdcxx-m32/` | `g++-N -m32`, for the majors `GCC_VERSIONS` names, `amd64` only | `build` | nowhere: `runtime` has no 32-bit libraries |
+| `libstdcxx-cross/` | `<triplet>-g++`, foreign architecture | `build` | nowhere yet |
 
-`libstdcxx/` and `libcxx/` are named after the **standard library their binaries link**, not after the compiler that produced them: what has to be present at run time is the library, and one tree can hold both compilers.
+A tree is named `<stdlib>[-<variant>]`, after the **standard library its binaries link** and not the compiler that produced them: what has to be present at run time is the library, and one tree can hold both compilers.
 That is why `clang++` appears twice - left alone it links libstdc++, GCC's being the Linux default, so libc++ is reached only through an explicit `-stdlib=libc++`.
 
 The name is then the expectation, checked in the `NEEDED` entry `inspect` reads and in the `stdlib=` line the payload prints.
-Accepting either implementation in either tree is what would let a `-stdlib=libc++` that quietly fell back to libstdc++ pass both.
+Accepting either implementation in either tree is what would let a `-stdlib=libc++` that quietly fell back to libstdc++ pass both.  
+A binary in a tree whose name matches no known standard library fails.
 
 `validate-build` ends by running `conan --version` as `nobody`: conan is installed by `pipx`, whose default location only the installing user can reach.
 
@@ -328,8 +329,8 @@ Each fault below must turn the corresponding check red:
 | --- | --- |
 | `apt-get install -y --allow-downgrades libstdc++6=<archive version>` in `runtime` | the origin check, then parity on `GLIBCXX_`, then `run` |
 | `apt-get purge -y libstdc++-15-dev` in `build` | `compile` |
-| `rm /usr/include/asm`, or `apt-get purge -y g++-15-multilib lib32stdc++-15-dev`, in `build` | `compile`, on the `m32/` binaries |
-| add `-static` to the compile line | `inspect`, with no C++ runtime in `NEEDED` |
+| `rm -r /usr/include/i386-linux-gnu/asm`, or `apt-get purge -y g++-15-multilib lib32stdc++-15-dev`, in `build` | `compile`, on the `libstdcxx-m32/` binaries |
+| add `-static` to the compile line | `inspect`, with no expected standard library in `NEEDED` |
 | remove a triplet from `binutils.sh` | `inspect`, on the cross binaries |
 | drop `libc++1` from `llvm.sh`'s `runtime_libraries_for` | the origin check, then parity, then `run /validate/libcxx` |
 | drop `-stdlib=libc++` from the `libcxx/` compile line | `inspect` and `run`, both naming the implementation they expected |

@@ -421,7 +421,7 @@ ARG BINUTILS_TARGETS
 COPY ./scripts/ /opt/cpp-toolchain-scripts/
 COPY ./test/cxx_runtime.cpp /opt/cpp-toolchain-scripts/checks/details/
 # This stage compiles and inspects; it executes nothing.
-#   Every tree it produces is either run in `runtime`, the only place that proves anything, or not runnable there (`cross`, `m32`).
+#   Every tree it produces is either run in `runtime`, the only place that proves anything, or not runnable there (`libstdcxx-cross`, `libstdcxx-m32`).
 #   It leaves the standard libraries it compiled against behind,
 #   so the stage that runs the binaries can name the missing library rather than only an unresolved symbol.
 RUN apt-get update -qqy --error-on=any                                                                      \

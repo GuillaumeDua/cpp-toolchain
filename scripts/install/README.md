@@ -97,7 +97,8 @@ Deleting the file `add-apt-repository` wrote repairs it:
 sudo rm /etc/apt/sources.list.d/ubuntu-toolchain-r-ubuntu-*
 ```
 
-The other order is safe: the script does not register a PPA that already is.
+The other order is safe: the script does not register a PPA that already is.  
+A disabled entry does not count as registered, so enabling it again after the script ran causes the same conflict.
 
 **`latest-stable` is the newest major the PPAs serve as a release.**  
 A PPA can serve a major as a dated trunk snapshot (`16-20260315-1ubuntu1~24~ppa1`, which reports itself as `16.0.1 (experimental)`) long after upstream released it; `latest` picks that one, `latest-stable` skips it.
@@ -112,7 +113,7 @@ A snapshot runtime still runs what an older `g++` compiled, but it is unreleased
 
 **Multilib is best-effort by default**: the packages lag for brand-new GCC versions and do not exist on non-`amd64` hosts, so an unavailable one is skipped with a warning.  
 An *explicit* `--multilib=yes` is honored strictly and fails hard instead - the default resolution is resilient, an explicit request is not silently ignored.  
-Multilib also links `/usr/include/asm` when it is absent, without which `-m32` and `-mx32` compile no program that includes `<iostream>`.
+Multilib also links the kernel's `<asm/...>` headers into `/usr/include/i386-linux-gnu/asm` and `/usr/include/x86_64-linux-gnux32/asm`, without which `-m32` and `-mx32` compile no program that includes `<iostream>`.
 
 **Example**: install the two latest available versions:
 
