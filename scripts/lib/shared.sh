@@ -225,14 +225,14 @@ print_versions(){
 
 # Warns, once per GCC source version, about the installed packages built from a GCC source that is not a release.
 #   The runtime libraries (libstdc++6, libgcc-s1, libasan8, their lib32/libx32 builds, ...) are one package
-#   each per system, and the toolchain PPA builds them only from the newest GCC source it carries,
+#   each per system, and per target for the cross ones, and the toolchain PPA builds them only from the newest GCC source it carries,
 #   so they can be a trunk snapshot while every compiler installed is a release.
 #   A warning and not a failure: the PPA serves no other build of them, and a newer runtime still runs
 #   what an older g++ compiled.
 warn_on_gcc_snapshots(){
     local snapshots version
     snapshots=$(dpkg-query --show --showformat='${db:Status-Status} ${source:Package} ${Version} ${Package}\n' 2>/dev/null \
-      | awk '$1 == "installed" && $2 ~ /^gcc-[0-9]+$/ { print $3, $4 }')
+      | awk '$1 == "installed" && $2 ~ /^gcc-[0-9]+(-cross(-ports)?)?$/ { print $3, $4 }')
 
     for version in $(awk '{ print $1 }' <<< "${snapshots}" | sort -u); do
         is_release_version "${version}" && continue

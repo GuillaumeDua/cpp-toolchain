@@ -4,6 +4,7 @@ set -uo pipefail
 # See docs/IMAGES_VALIDATION.md
 
 this_script_name=$(basename "$0")
+install_scripts_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/../../install"
 
 # The helpers shared with the other scripts. Not composed standalone, unlike scripts/checks/*.sh:
 # this one only ever runs inside a validate stage, which copies scripts/ whole.
@@ -60,8 +61,37 @@ check_group(){
     done <<< "${links}"
 }
 
+# binutils.sh registers no group where a distribution package owns the unversioned commands.
+#   A group that is registered is checked whatever is installed:
+#   that same package arriving later is what overwrites the links.
+check_cross_group(){
+    local target="$1"
+    # Debian names the packages with x86-64 and the commands with x86_64.
+    local group="${target/x86-64/x86_64}-gcc"
+    local package
+
+    if [ -z "$(managed_links "${group}")" ]; then
+        for package in "gcc-${target}" "g++-${target}"; do
+            if [ -n "$(installed_package_version "${package}")" ]; then
+                pass "[${group}] no alternatives link group, [${package}] owns the commands"
+                return
+            fi
+        done
+    fi
+    check_group "${group}"
+}
+
 for group in "${toolchain_link_groups[@]}"; do
     check_group "${group}"
 done
+
+# From the build argument rather than from the registered groups, so that a missing one is a failure.
+if cross_targets=$(bash "${install_scripts_dir}/binutils.sh" --list-targets --targets="${BINUTILS_TARGETS:-}"); then
+    for target in ${cross_targets}; do
+        check_cross_group "${target}"
+    done
+else
+    fail "cannot resolve BINUTILS_TARGETS=[${BINUTILS_TARGETS:-}], so no cross command was checked"
+fi
 
 finish 'toolchain command' 'in this image' 'every toolchain command resolves through the alternative its installer registered'

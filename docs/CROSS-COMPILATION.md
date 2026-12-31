@@ -20,24 +20,25 @@ docker build --target build \
     --build-arg BINUTILS_TARGETS='aarch64-linux-gnu powerpc64le-linux-gnu' .
 ```
 
-For each requested target, [`binutils.sh`](../scripts/install/binutils.sh) installs a **complete cross toolchain** via `g++-<triplet>` - which pulls cross **binutils** (`as` / `ld` / `objdump` / ...), cross **glibc**, cross **libgcc** and cross **libstdc++**.  
+For each requested target, [`binutils.sh`](../scripts/install/binutils.sh) installs a **complete cross toolchain** via `g++-<N>-<triplet>`, for each major `GCC_VERSIONS` resolves to - which pulls cross **binutils** (`as` / `ld` / `objdump` / ...), cross **glibc**, cross **libgcc** and cross **libstdc++**.  
 That is enough to compile *and link* C and C++ for the target, and Clang auto-detects the cross-GCC install, so `clang --target=<triplet>` works with no extra flags.
 
 ### Published targets
 
 The `-cross` images carry the live non-x86 ecosystems - ARM 64-bit (servers/embedded), ARM 32-bit (embedded) and RISC-V:
 
-| Target triplet        | Package installed         | Pulls (cross)                             |
-| --------------------- | ------------------------- | ----------------------------------------- |
-| `aarch64-linux-gnu`   | `g++-aarch64-linux-gnu`   | binutils · glibc · libgcc · **libstdc++** |
-| `arm-linux-gnueabihf` | `g++-arm-linux-gnueabihf` | binutils · glibc · libgcc · **libstdc++** |
-| `riscv64-linux-gnu`   | `g++-riscv64-linux-gnu`   | binutils · glibc · libgcc · **libstdc++** |
+| Target triplet        | Package installed             | Pulls (cross)                             |
+| --------------------- | ----------------------------- | ----------------------------------------- |
+| `aarch64-linux-gnu`   | `g++-<N>-aarch64-linux-gnu`   | binutils · glibc · libgcc · **libstdc++** |
+| `arm-linux-gnueabihf` | `g++-<N>-arm-linux-gnueabihf` | binutils · glibc · libgcc · **libstdc++** |
+| `riscv64-linux-gnu`   | `g++-<N>-riscv64-linux-gnu`   | binutils · glibc · libgcc · **libstdc++** |
 
-`common` resolves to those three plus `x86-64-linux-gnu`, the host triplet, so a `-cross` image also carries `g++-x86-64-linux-gnu`.
+`common` resolves to those three plus `x86-64-linux-gnu`, the host triplet, so a `-cross` image also carries `g++-<N>-x86-64-linux-gnu`.  
+Its unversioned `x86_64-linux-gnu-g++` belongs to the distribution's `g++` and stays on that major: call `x86_64-linux-gnu-g++-<N>`.  
 [binutils.sh](../scripts/install/binutils.sh) is where that list lives.
 
 A custom build can name any triplet from `binutils.sh --list-available --targets=all`, or `common` for the published set - **CPU, FPU, ABI and endianness are selected by the triplet itself**, there is no separate switch.  
-See [scripts/install/README.md](../scripts/install/README.md#binutilssh) for the axes, the full option reference, and the triplets that have no cross-`g++` and fall back to bare binutils.
+See [scripts/install/README.md](../scripts/install/README.md#binutilssh) for the axes, the full option reference, and the triplets that have no cross-`g++`: naming one fails the image build.
 
 ### Capabilities
 

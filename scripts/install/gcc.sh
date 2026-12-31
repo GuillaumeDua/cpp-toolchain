@@ -310,15 +310,21 @@ register_ppa(){
         || error "adding ppa [${uri}] failed"
 }
 
+# Whether apt holds the PPA's index for this codename.
 has_ppa_index(){
-    LC_ALL=C apt-cache policy 2>/dev/null | grep -qF "$(ppa_path "$1") "
+    LC_ALL=C apt-cache policy 2>/dev/null | grep -F "$(ppa_path "$1") ${codename}/" > /dev/null
 }
 
 # Without one of these PPAs the distribution's own gcc is the only candidate,
 #   so an unknown answer is fatal: carrying on could install an older compiler than the one the PPA serves.
+# Unless apt already holds the index of one of them: a run that got an answer for each registered those that serve GCC,
+#   so an outage must not block a re-run.
+# That is why nothing is registered before every PPA is checked.
 codename=$(ubuntu_codename)
 checked_ppas=()
 selected_ppas=()
+unknown_ppas=()
+declare -A names_to_register=()
 for name in "${gcc_apt_sources[@]}"; do
     uri=$(apt_source_uri "${name}")
     [ -n "${uri}" ] || error "no repository URL in [${name}.sources]"
@@ -327,13 +333,26 @@ for name in "${gcc_apt_sources[@]}"; do
     ppa_serves_gcc "${uri}" "${codename}" || ppa_status=$?
     case "${ppa_status}" in
         0 ) selected_ppas+=("${uri}")
-            register_ppa "${name}" "${uri}" ;;
+            names_to_register["${uri}"]="${name}" ;;
         1 ) log "ppa [${uri}] serves no GCC for [${codename}], skipping" ;;
-        * ) error "cannot tell whether ppa [${uri}] serves GCC for [${codename}]" ;;
+        * ) unknown_ppas+=("${uri}")
+            if has_ppa_index "${uri}"; then selected_ppas+=("${uri}"); fi ;;
     esac
 done
+if [ ${#unknown_ppas[@]} -gt 0 ]; then
+    indexed_ppas=()
+    for uri in "${selected_ppas[@]}"; do
+        if has_ppa_index "${uri}"; then indexed_ppas+=("${uri}"); fi
+    done
+    [ ${#indexed_ppas[@]} -gt 0 ] \
+        || error "cannot tell whether [${unknown_ppas[*]}] serves GCC for [${codename}]"
+    warning "cannot tell whether [${unknown_ppas[*]}] serves GCC for [${codename}] - carrying on with the index apt holds for [${indexed_ppas[*]}]"
+fi
 [ ${#selected_ppas[@]} -gt 0 ] \
     || error "no PPA serves GCC for [${codename}] on [$(host_architecture)]. PPAs checked: [${checked_ppas[*]}]"
+for uri in "${!names_to_register[@]}"; do
+    register_ppa "${names_to_register[${uri}]}" "${uri}"
+done
 
 # Refreshed on every run, not only when a PPA was just added:
 #   re-running for an installed major is how it moves to the build the PPAs serve now,
