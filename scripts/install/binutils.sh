@@ -18,6 +18,7 @@ set -eu
 #       That is enough to compile and link C and C++ for the target.
 #       Clang's driver auto-detects the cross-GCC install, so `clang --target=<triplet>` works too (using libstdc++, no extra flags).
 #       This is the "with GCC" cross path.
+#       `--gcc-versions` installs `g++-<major>-<triplet>` instead, for each major it names.
 #
 #   Fallback (targets with no `g++-<triplet>` - e.g. hppa64 / mips-n32 variants, or when `--with-gcc=no`):
 #       install `binutils-<triplet>` + `libc6-dev-<debarch>-cross` only.
@@ -41,6 +42,7 @@ common_targets='aarch64-linux-gnu arm-linux-gnueabihf riscv64-linux-gnu x86-64-l
 
 arg_targets='common'
 arg_with_gcc=1
+arg_gcc_versions=''
 arg_targets_explicit=0
 arg_list_available=0
 arg_list_installed=0
@@ -69,6 +71,10 @@ help(){
                                     Ex: 'aarch64-linux-gnu powerpc64le-linux-gnu s390x-linux-gnu'
         [ --with-gcc ]            : Install \`g++-<triplet>\` -> full cross toolchain (binutils+libc+libgcc+libstdc++).     Boolean -> default is [1]
                                     When [0], or when no cross-g++ exists: \`binutils-<triplet>\` + \`libc6-dev-<debarch>-cross\` only.
+        [ --gcc-versions ]        : GCC majors to install for each target (space-separated).                                String -> default is ['']
+                                    Empty: the major the distribution defaults to.
+                                    A major apt does not offer for a target is an error.
+                                    Ex: '15 16'
         [ -s | --silent ]         : Run in silent mod.                                                                      Boolean -> default is [1]
         [ -h | --help ]           : Display usage/help
 
@@ -87,6 +93,7 @@ error_diagnosis(){
         echo -e "\t- host architecture:  [$(dpkg --print-architecture 2>/dev/null)]"
         echo -e "\t- targets requested:  [${arg_targets}]"
         echo -e "\t- with gcc:           [${arg_with_gcc}]"
+        echo -e "\t- gcc versions:       [${arg_gcc_versions}]"
     } >&2
 }
 
@@ -189,7 +196,7 @@ select_targets(){
 # --- options management ---
 
 options_short=s:,t:,l,h
-options_long=silent:,targets:,with-gcc:,help,list-available,list-installed,list-targets
+options_long=silent:,targets:,with-gcc:,gcc-versions:,help,list-available,list-installed,list-targets
 getopt_result=$(getopt -a -n ${this_script_name} --options ${options_short} --longoptions ${options_long} -- "$@")
 
 eval set -- "$getopt_result"
@@ -208,6 +215,10 @@ do
       ;;
     --with-gcc )
       arg_with_gcc="$2"
+      shift 2
+      ;;
+    --gcc-versions )
+      arg_gcc_versions=$(printf '%s' "$2" | tr -s '[:space:]' ' ' | sed 's/^ //; s/ $//')
       shift 2
       ;;
     -l | --list-available )
@@ -248,8 +259,16 @@ arg_list_targets=$(to_boolean "${arg_list_targets}")
 
 arg_with_gcc=$(to_boolean "${arg_with_gcc}")
 
+if [ -n "${arg_gcc_versions}" ]; then
+    [[ "${arg_gcc_versions}" =~ ^[0-9]+( [0-9]+)*$ ]] \
+        || error "invalid --gcc-versions=[${arg_gcc_versions}] - expected space-separated majors"
+    [[ ${arg_with_gcc} == 1 ]] \
+        || error "--gcc-versions=[${arg_gcc_versions}] contradicts --with-gcc=no"
+fi
+
 log "arguments - targets:           [${arg_targets}]"
 log "arguments - with-gcc:          [${arg_with_gcc}]"
+log "arguments - gcc-versions:      [${arg_gcc_versions}]"
 log "arguments - silent:            [${arg_silent}]"
 log "arguments - list-available:    [${arg_list_available}]"
 log "arguments - list-installed:    [${arg_list_installed}]"
@@ -327,7 +346,41 @@ install_if_offered(){
     || error "installing [$1] failed"
 }
 
+# register_cross_alternatives <target> <major> - the unversioned commands, which no `g++-<major>-<triplet>` ships.
+#   The distribution's `gcc-<triplet>` and `g++-<triplet>` ship those same paths, and dpkg overwrites an alternative without a word:
+#   where one is installed, the commands stay its own.
+register_cross_alternatives(){
+    local target="$1" version="$2"
+    local package command_prefix
+
+    for package in "gcc-${target}" "g++-${target}"; do
+        if [ -n "$(installed_package_version "${package}")" ]; then
+            warning "[${package}] owns the unversioned commands of [${target}], so they do not select GCC ${version}"
+            return 0
+        fi
+    done
+
+    # Debian names the packages with x86-64 and the commands with x86_64.
+    command_prefix="/usr/bin/${target/x86-64/x86_64}"
+    update-alternatives --quiet                                                                                                             \
+            --install "${command_prefix}-gcc"       "${command_prefix##*/}-gcc"       "${command_prefix}-gcc-${version}"       "${version}" \
+            --slave   "${command_prefix}-g++"       "${command_prefix##*/}-g++"       "${command_prefix}-g++-${version}"                    \
+            --slave   "${command_prefix}-gcov"      "${command_prefix##*/}-gcov"      "${command_prefix}-gcov-${version}"                   \
+            --slave   "${command_prefix}-gcov-tool" "${command_prefix##*/}-gcov-tool" "${command_prefix}-gcov-tool-${version}"              \
+        || error "update-alternatives of [${target}] for GCC ${version} failed"
+}
+
 for target in ${arg_targets}; do
+
+    # No fallback for a major named explicitly: bare binutils would not be the compiler asked for.
+    if [ -n "${arg_gcc_versions}" ]; then
+        for version in ${arg_gcc_versions}; do
+            install_if_offered "g++-${version}-${target}" \
+                || error "[g++-${version}-${target}] is not offered by apt"
+            register_cross_alternatives "${target}" "${version}"
+        done
+        continue
+    fi
 
     # Primary: the cross g++ transitively pulls the whole toolchain (binutils + libc + libgcc + libstdc++),
     #   so this single package makes C and C++ cross-compilation actually link,
@@ -356,5 +409,8 @@ for target in ${arg_targets}; do
         || warning "[${pkg_libc}] not offered by apt, skipping"
 
 done
+
+# An empty target list installs nothing, so it has nothing to report.
+[ -z "${arg_targets}" ] || warn_on_gcc_snapshots
 
 exit 0;
