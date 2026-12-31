@@ -243,11 +243,13 @@ ubuntu_codename(){
 
 # apt-helper ships with apt, where curl and wget may both be missing.
 # A 404 is an answer rather than a failure: the PPA has nothing for that codename or architecture, and no file is written.
-download_unless_not_found(){
+# A file gzip cannot read, truncated or a proxy's own page, is a failure: it says nothing about what the PPA serves.
+download_ppa_index(){
     local url="$1" destination="$2"
     local output
 
-    output=$(LC_ALL=C /usr/lib/apt/apt-helper download-file "${url}" "${destination}" 2>&1) && return 0
+    output=$(LC_ALL=C /usr/lib/apt/apt-helper download-file "${url}" "${destination}" 2>&1 \
+        && gzip -t "${destination}" 2>&1) && return 0
     rm -f "${destination}"
     grep -qE '^ +404 ' <<< "${output}" && return 0
     echo "${output}"
@@ -262,7 +264,7 @@ ppa_serves_gcc(){
     index="${uri}/dists/${codename}/main/binary-$(host_architecture)/Packages.gz"
     directory=$(mktemp -d)
     if ! run_with_retries "${max_attempts}" "reading the index of ppa [${uri}]" \
-            download_unless_not_found "${index}" "${directory}/Packages.gz"
+            download_ppa_index "${index}" "${directory}/Packages.gz"
     then
         status=2
     elif [ -f "${directory}/Packages.gz" ] \
@@ -279,11 +281,20 @@ ppa_path(){
     echo "${1#https://ppa.launchpadcontent.net}"
 }
 
-# Whether a file other than the one this script writes registers the PPA.
+# Whether a file other than the one this script writes registers the PPA for this codename.
+#   A file can name the PPA and not register it: an entry commented out, or disabled as a release upgrade leaves it.
+#   So apt reads each file that names it. `--print-uris` fetches nothing, and `apt-get indextargets` omits a PPA never fetched.
 is_ppa_registered_elsewhere(){
     local name="$1" uri="$2"
-    grep -rqF --exclude="toolchain-${name}.sources" "$(ppa_path "${uri}")" \
-        /etc/apt/sources.list /etc/apt/sources.list.d/ 2>/dev/null
+    local index file
+
+    index="$(ppa_path "${uri}")/dists/${codename}/main/binary-$(host_architecture)/Packages"
+    while read -r file; do
+        apt-get update --print-uris -o Dir::Etc::sourcelist="${file}" -o Dir::Etc::sourceparts=/dev/null 2>/dev/null \
+            | grep -F "${index}" > /dev/null && return 0
+    done < <(grep -rlF --include='*.list' --include='*.sources' --exclude="toolchain-${name}.sources" \
+        "$(ppa_path "${uri}")" /etc/apt/sources.list /etc/apt/sources.list.d/ 2>/dev/null)
+    return 1
 }
 
 # A PPA registered by other means keeps the priorities its owner gave it.
@@ -418,9 +429,22 @@ log "GCC version(s) to be installed: [${gcc_versions}]"
 
 # The kernel headers sit in a per-architecture directory that -m32 and -mx32 do not search,
 #   so any header that reaches <asm/...>, <iostream> included, fails to compile there.
-#   Debian's `gcc-multilib` ships this link, and conflicts with every cross compiler binutils.sh installs.
+# Debian's `gcc-multilib` links /usr/include/asm instead, and conflicts with every cross compiler binutils.sh installs.
+#   Those search /usr/include too, so that link hands them the x86 version of a header their target lacks.
+# One link per header, in a real directory: `linux-libc-dev:i386` ships the same paths,
+#   and through a link to the directory, removing that package deletes the host's own headers.
 link_asm_headers(){
-    [ -e /usr/include/asm ] || ln -sfn "$("gcc-$1" -print-multiarch)/asm" /usr/include/asm
+    local compiler="gcc-$1"
+    local headers abi directory header
+
+    headers="/usr/include/$("${compiler}" -print-multiarch)/asm"
+    for abi in -m32 -mx32; do
+        directory="/usr/include/$("${compiler}" "${abi}" -print-multiarch)/asm"
+        install -d -m 0755 "${directory}" || return 1
+        for header in "${headers}"/*; do
+            [ -e "${directory}/${header##*/}" ] || ln -sfn "${header}" "${directory}/" || return 1
+        done
+    done
 }
 
 # --- installations ---
@@ -449,7 +473,7 @@ for version in "${gcc_versions_to_install[@]}"; do
             fi
             warning "multilib for [${version}] not available, skipping"
         else
-            link_asm_headers "${version}" || error "linking /usr/include/asm for multilib failed"
+            link_asm_headers "${version}" || error "linking the <asm/...> headers for multilib failed"
         fi
     fi
     # NOTE: no cross-target alternative is registered here.
