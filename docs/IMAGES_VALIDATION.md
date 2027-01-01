@@ -157,6 +157,22 @@ A binary in a tree whose name matches no known standard library fails.
 
 `validate-build` ends by running `conan --version` as `nobody`: conan is installed by `pipx`, whose default location only the installing user can reach.
 
+### A project built with the tools
+
+`validate-dev` runs `project-build.sh`, which builds [`test/project/`](../test/project/) the way a user of the image would, once with `g++` and once with `clang++`:
+
+| Step | Proves |
+| --- | --- |
+| CMake, Ninja, CTest | the project configures, builds, and its tests run |
+| the same, with `{fmt}` from vcpkg | vcpkg fetches and builds a port, and CMake finds it |
+| the same, with `{fmt}` from Conan | Conan accepts the compiler version, provides the package, and CMake finds it |
+| clang-tidy | it parses the standard library headers, and reports the mistake in `use_after_move.cpp` |
+
+The vcpkg and Conan steps need the network.
+Each download is attempted three times, and an outage longer than that fails the build: re-run the job.
+
+The `{fmt}` version is written down nowhere: vcpkg takes the one its own release carries, and Conan the newest on ConanCenter.
+
 ### Parity: the same library on both sides
 
 Running the binaries proves the runtime works.
@@ -207,6 +223,7 @@ Two of them are implementation details of this repository - they know its packag
 | `toolchain-commands.sh` | every toolchain command still resolves through the alternative its installer registered |
 | <code>cxx-runtime.sh &lt;compile\|inspect\|run&gt; &lt;directory&gt;</code> | build the payload, prove it links dynamically, prove it runs |
 | <code>cxx-stdlib-parity.sh &lt;record\|verify&gt; &lt;file&gt;</code> | the stage that runs the binaries has the libraries the stage that built them used |
+| `project-build.sh` | CMake, Ninja, CTest, clang-tidy, vcpkg and Conan work together on a small project |
 
 One level up sit the two that depend on nothing here.
 The gate uses both, but they answer on any machine, checkout or not:
@@ -317,6 +334,9 @@ scripts/checks/details/cxx-stdlib-parity.sh verify /tmp/validate/stdlib.expected
 GCC_VERSIONS=15 LLVM_VERSIONS=22 scripts/checks/details/package-origins.sh build
 
 scripts/checks/details/toolchain-commands.sh
+
+# Needs every tool `dev` ships
+scripts/checks/details/project-build.sh
 ```
 
 `toolchain-commands.sh` answers for the host it runs on, so on a machine whose `clang` was installed
@@ -344,6 +364,8 @@ Each fault below must turn the corresponding check red:
 | drop `PIPX_HOME` and `PIPX_BIN_DIR` from the conan install in `build` | the `conan --version` step of `validate-build` |
 | `apt-get install -y clang` in `static-analysis` | the command check, naming `/usr/bin/clang` and the major it points at |
 | `apt-get install -y g++-aarch64-linux-gnu` at the end of a `-cross` `build` | the command check, naming `/usr/bin/aarch64-linux-gnu-g++` |
+| `rm -rf /opt/pipx`, or `rm -rf /opt/vcpkg/ports/fmt`, in `dev` | `project-build.sh`, on the steps of that package manager alone |
+| replace `clang-tidy` with a script that exits 0, in `dev` | `project-build.sh`, on the mistake it did not report |
 | `GCC_VERSIONS` naming a major the PPA serves only as a snapshot | the release check, naming the snapshot version |
 
 ## What this deliberately does not check

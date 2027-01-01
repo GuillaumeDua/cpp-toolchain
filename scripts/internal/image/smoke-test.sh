@@ -7,11 +7,8 @@
 # -std=c++23 is accepted but the standard library behind it is not what the manifest claims.
 #
 # The compiler matrix belongs to the build gate: cxx-runtime.sh covers every installed major against
-# every standard it exposes, plus the cross triplets. What this adds is the dev stage, which no
-# validate stage derives from, reached by digest once it is published.
-#
-# TODO: cmake, clang-tidy and vcpkg are unexercised anywhere. A validate stage is the place for them,
-#   so a pull request fails before an rc exists.
+# every standard it exposes, plus the cross triplets, and project-build.sh covers the build tools.
+# What this adds is the published dev image, reached by digest.
 set -euo pipefail
 
 tmp=$(mktemp -d)
