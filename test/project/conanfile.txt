@@ -1,0 +1,6 @@
+[requires]
+fmt/[*]
+
+[generators]
+CMakeDeps
+CMakeToolchain
