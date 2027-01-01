@@ -1,4 +1,4 @@
-version: "v1.9"
+version: "v2.0"
 candidate: "v1.9-rc.2"
 commit: "29e407de52e0b7f84de7313603bafea5085b22bf"
 digests:
