@@ -8,6 +8,6 @@ namespace formatting = fmt;
 namespace formatting = std;
 #endif
 
-std::string greeting(std::string_view name) {
+auto greeting(std::string_view name) -> std::string {
     return formatting::format("hello {}", name);
 }

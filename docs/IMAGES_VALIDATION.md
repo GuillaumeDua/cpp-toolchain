@@ -169,9 +169,12 @@ A binary in a tree whose name matches no known standard library fails.
 | clang-tidy | it parses the standard library headers, and reports the mistake in `use_after_move.cpp` |
 
 The vcpkg and Conan steps need the network.
-Each download is attempted three times, and an outage longer than that fails the build: re-run the job.
+Each download is attempted three times, then CI retries the whole stage when the log names a transient failure, as it does for every stage.
+`project-build.sh` runs for the normal variant only: a `-cross` `dev` ships the same native tools.
 
-The `{fmt}` version is written down nowhere: vcpkg takes the one its own release carries, and Conan the newest on ConanCenter.
+vcpkg takes the `{fmt}` version its own release carries.
+Conan takes the one [`conanfile.txt`](../test/project/conanfile.txt) pins, the one exception to rule 1: a floating version would let a bad `{fmt}` release fail every build.
+Renovate bumps it, which is why `renovate.json` empties `ignorePaths`: its recommended preset skips every `test/` directory.
 
 ### Parity: the same library on both sides
 

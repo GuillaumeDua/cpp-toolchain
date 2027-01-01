@@ -3,7 +3,7 @@
 #include <string>
 #include <utility>
 
-std::string::size_type use_after_move(std::string text) {
+auto use_after_move(std::string text) -> std::string::size_type {
     const std::string stolen = std::move(text);
     return stolen.size() + text.size();
 }

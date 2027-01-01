@@ -678,7 +678,8 @@ ARG BINUTILS_TARGETS
 COPY ./scripts/ /opt/cpp-toolchain-scripts/
 COPY ./test/project/ /opt/cpp-toolchain-scripts/checks/details/project/
 RUN bash /opt/cpp-toolchain-scripts/checks/details/toolchain-commands.sh
-RUN bash /opt/cpp-toolchain-scripts/checks/details/project-build.sh
+# Normal variant only: a cross `dev` ships the same native tools, so a second run adds nothing but downloads that can fail.
+RUN [ -n "${BINUTILS_TARGETS}" ] || bash /opt/cpp-toolchain-scripts/checks/details/project-build.sh
 
 # A build that names no target builds the last stage in the file, which would otherwise be the check above.
 FROM dev

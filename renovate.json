@@ -8,6 +8,7 @@
   ],
   "schedule": ["before 6am on saturday"],
   "labels": ["dependencies"],
+  "ignorePaths": [],
   "customManagers": [
     {
       "customType": "regex",
