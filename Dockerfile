@@ -53,7 +53,7 @@ ARG UBUNTU_SNAPSHOT=20261225T000000Z
 #   and the datasource proposes a major only once the PPA serves a release of it.
 #   The PPA and the `distro_series` in its URL have to move with BASE_IMAGE's Ubuntu release.
 # renovate: datasource=custom.toolchain-ppa-gcc depName=gcc-mirror/gcc
-ARG GCC_VERSIONS=15
+ARG GCC_VERSIONS=16
 
 # LLVM/Clang, from apt.llvm.org.
 #   Major only, released tags only - llvm-project publishes release candidates (llvmorg-23.1.0-rc1) that would otherwise propose a major the apt repo lacks.
