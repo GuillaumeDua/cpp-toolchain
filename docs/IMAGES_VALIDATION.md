@@ -2,7 +2,7 @@
 
 A gate that answers one question: **do the published images still fill their purpose?**
 
-Multiple things can quietly take that away, and neither shows up as a failed build:
+Several things can quietly take that away, and none shows up as a failed build:
 
 | Where | What it can do |
 | --- | --- |
@@ -13,7 +13,7 @@ Multiple things can quietly take that away, and neither shows up as a failed bui
 
 The [Dockerfile](../Dockerfile) passes `--gcc-versions`, and the gate does not rely on it: it looks for every requested cross toolchain itself.
 
-## The two rules
+## The rules
 
 ### Rule 1 - No version number is written down
 
@@ -44,7 +44,7 @@ scripts/install/llvm.sh --list-installed
 ```
 
 `gcc.sh` and `llvm.sh` own how their packages are named, so they are the ones that can tell a compiler apart from the `gcc-<major>-base` and `gcc-<major>-multilib` packages that `libgcc-s1` and `libstdc++6` drag in.
-The gate holds no second opinion about it, and no helper of its own - the checks invoke those two scripts directly.
+The gate holds no second opinion about it, and no helper of its own - the checks invoke those scripts directly.
 
 `--list-installed` is a pure query: it is dispatched before the root precondition, before `gcc.sh` adds the toolchain PPA, and before `llvm.sh` fetches the apt.llvm.org signing key.
 A check that asks what is installed must not modify what it is asking about.
@@ -73,7 +73,7 @@ The warning names each such package, on both stages; it shows in the build log o
 
 ## Where it runs
 
-Five throwaway stages.  
+Throwaway stages, one per published stage.  
 Nothing published inherits them, so no image gains a layer.  
 The [Dockerfile](../Dockerfile) ends with an unnamed `FROM dev`, so a bare `docker build .` builds `dev` and not a validate stage.
 
@@ -157,6 +157,25 @@ A binary in a tree whose name matches no known standard library fails.
 
 `validate-build` ends by running `conan --version` as `nobody`: conan is installed by `pipx`, whose default location only the installing user can reach.
 
+### A project built with the tools
+
+`validate-dev` runs `project-build.sh`, which builds [`test/project/`](../test/project/) the way a user of the image would, once with `g++` and once with `clang++`:
+
+| Step | Proves |
+| --- | --- |
+| CMake, Ninja, CTest | the project configures, builds, and its tests run |
+| the same, with `{fmt}` from vcpkg | vcpkg fetches and builds a port, and CMake finds it |
+| the same, with `{fmt}` from Conan | Conan accepts the compiler version, provides the package, and CMake finds it |
+| clang-tidy | it parses the standard library headers, and reports the mistake in `use_after_move.cpp` |
+
+The vcpkg and Conan steps need the network.
+The script retries each download, then CI retries the whole stage when the log names a transient failure, as it does for every stage.
+`project-build.sh` runs for the normal variant only: a `-cross` `dev` ships the same native tools.
+
+vcpkg takes the `{fmt}` version its own release carries.
+Conan takes the one [`conanfile.txt`](../test/project/conanfile.txt) pins, an exception to rule 1: a floating version would let a bad `{fmt}` release fail every build.
+Renovate bumps it, which is why `renovate.json` empties `ignorePaths`: its recommended preset skips every `test/` directory.
+
 ### Parity: the same library on both sides
 
 Running the binaries proves the runtime works.
@@ -172,9 +191,9 @@ $ cxx-stdlib-parity.sh record /validate/stdlib.expected
 
 The `SONAME` is the key, because it carries the whole contract: it is what the linker writes into a binary and the only name the loader ever looks up.
 Two libc++ releases coexist exactly when their SONAMEs differ, so counting installed libraries would report a conflict where the `SONAME` reports none - [`scripts/checks/README.md`](../scripts/checks/README.md) covers how apt.llvm.org arranges that.
-It also collapses multilib for free: the 32-bit and x32 libstdc++ share a `SONAME` with the 64-bit one, so `build`'s three rows and `runtime`'s one are the same single line.
+It also collapses multilib for free: the 32-bit and x32 libstdc++ share a `SONAME` with the 64-bit one, so `build` and `runtime` record the same single line.
 
-The two implementations are then compared differently, because only one of them is ordered:
+The implementations are then compared differently, because only `libstdc++` is ordered:
 
 | Implementation | `version` | `abi` | Why |
 | --- | --- | --- | --- |
@@ -183,7 +202,7 @@ The two implementations are then compared differently, because only one of them 
 
 Both sides read their answer from [`cxx-stdlibs.sh`](../scripts/checks/cxx-stdlibs.sh), whose library view needs no compiler, no binutils and no headers - which is what lets it answer inside `runtime` at all.
 
-Two things it will not pretend to know:
+What it will not pretend to know:
 
 - **The Debian revision is stripped**, so two apt.llvm.org snapshots of one upstream release both read `22.1.8`.
   Parity is the *precise* signal; `run` remains the ground truth.
@@ -191,7 +210,7 @@ Two things it will not pretend to know:
   A binutils-less image is where that can arise: `cxx-stdlibs.sh` then approximates the `SONAME` from the file name, and the name alone cannot tell `libc++.so.1.0.20` from `libc++.so.1`.
   These images install one libc++ and never meet it - `llvm.sh --mode=runtime` refuses the majors whose packages carried one, and apt refuses two libc++ `-dev` at once - but the check says so rather than picking one.
 
-Cross targets are the one thing taken from the build argument rather than from the image.
+Cross targets are taken from the build argument rather than from the image.
 `BINUTILS_TARGETS` is expanded by `binutils.sh --list-targets`, so an alias such as `common` resolves to the triplets it names.
 Asking the image what it installed would agree with whatever happened - including a target [binutils.sh](../scripts/install/binutils.sh) skipped silently, which is the failure this is here to catch.
 
@@ -199,7 +218,7 @@ Asking the image what it installed would agree with whatever happened - includin
 
 All live under [`scripts/checks/`](../scripts/checks/), and the gate runs them from inside a built image.
 
-Two of them are implementation details of this repository - they know its package origins and ask its installers what is present - so they sit in [`scripts/checks/details/`](../scripts/checks/details/):
+Those tied to this repository - its package origins, its installers, its test project - sit in [`scripts/checks/details/`](../scripts/checks/details/):
 
 | Script in [`details/`](../scripts/checks/details/) | Purpose |
 | --- | --- |
@@ -207,9 +226,10 @@ Two of them are implementation details of this repository - they know its packag
 | `toolchain-commands.sh` | every toolchain command still resolves through the alternative its installer registered |
 | <code>cxx-runtime.sh &lt;compile\|inspect\|run&gt; &lt;directory&gt;</code> | build the payload, prove it links dynamically, prove it runs |
 | <code>cxx-stdlib-parity.sh &lt;record\|verify&gt; &lt;file&gt;</code> | the stage that runs the binaries has the libraries the stage that built them used |
+| `project-build.sh` | CMake, Ninja, CTest, clang-tidy, vcpkg and Conan work together on a small project |
 
-One level up sit the two that depend on nothing here.
-The gate uses both, but they answer on any machine, checkout or not:
+One level up sit those that depend on nothing here.
+They answer on any machine, checkout or not:
 
 | Script in [`checks/`](../scripts/checks/) | Purpose | Used by |
 | --- | --- | --- |
@@ -217,11 +237,11 @@ The gate uses both, but they answer on any machine, checkout or not:
 | `cxx-stdlibs.sh [--view] [--stdlib] [--compilers] [--format]` | which standard libraries are installed, and what ABI they expose | `cxx-stdlib-parity.sh`, `package-origins.sh` |
 | `c-stdlibs.sh [--format]` | which C standard library is installed, and what ABI it exposes | `cxx-toolchain-versions.sh` |
 
-`package-origins.sh` uses it for the one thing it cannot write down: apt.llvm.org has spelled the libc++ runtime three ways - `libc++1-17t64`, `libc++1-18`, then plain `libc++1` from LLVM 20, where the major left the name altogether.
-A check naming one of those keeps passing on the two it cannot see, so the package is discovered from the installed library instead and origin asserted on whatever answer comes back.
+`package-origins.sh` uses `cxx-stdlibs.sh` for a name it cannot write down: apt.llvm.org has changed how it spells the libc++ runtime - `libc++1-17t64`, `libc++1-18`, then plain `libc++1` from LLVM 20, where the major left the name altogether.
+A check naming one of those keeps passing on the spellings it cannot see, so the package is discovered from the installed library instead and origin asserted on whatever answer comes back.
 
-The `details/` pair reaches [`scripts/install/`](../scripts/install/) by relative path, which is why the validate stages copy `scripts/` whole rather than `scripts/checks/details/` alone.
-A layout that separates the two fails with `cannot find scripts/install two levels above scripts/checks/details` rather than silently finding no compilers.
+Scripts in `details/` reach [`scripts/install/`](../scripts/install/) by relative path, which is why the validate stages copy `scripts/` whole rather than `scripts/checks/details/` alone.
+A layout that separates them fails with `cannot find scripts/install two levels above scripts/checks/details` rather than silently finding no compilers.
 
 This is not [`scripts/internal/`](../scripts/internal/), which holds the repository's own tooling and which `.dockerignore` keeps out of the build context.
 These checks have to ship *into* the image in order to validate it.
@@ -246,7 +266,7 @@ Order by `__cplusplus`, never by the flag name: sorting `c++98 c++11 c++26` as t
 `--stable` keeps only final spellings, dropping drafts such as `c++2c`.
 A draft and the final name it anticipates share a `__cplusplus` value, so the payload is compiled once per distinct value rather than once per spelling.
 
-Which standards are reported and how they are reported are two separate choices.
+Which standards are reported and how they are reported are separate choices.
 `--stable` and `--greatest` pick the rows; `--format` narrows each row to one field, which is what makes the output usable as a value rather than as a report:
 
 ```console
@@ -317,6 +337,9 @@ scripts/checks/details/cxx-stdlib-parity.sh verify /tmp/validate/stdlib.expected
 GCC_VERSIONS=15 LLVM_VERSIONS=22 scripts/checks/details/package-origins.sh build
 
 scripts/checks/details/toolchain-commands.sh
+
+# Needs every tool `dev` ships
+scripts/checks/details/project-build.sh
 ```
 
 `toolchain-commands.sh` answers for the host it runs on, so on a machine whose `clang` was installed
@@ -344,6 +367,8 @@ Each fault below must turn the corresponding check red:
 | drop `PIPX_HOME` and `PIPX_BIN_DIR` from the conan install in `build` | the `conan --version` step of `validate-build` |
 | `apt-get install -y clang` in `static-analysis` | the command check, naming `/usr/bin/clang` and the major it points at |
 | `apt-get install -y g++-aarch64-linux-gnu` at the end of a `-cross` `build` | the command check, naming `/usr/bin/aarch64-linux-gnu-g++` |
+| `rm -rf /opt/pipx`, or `rm -rf /opt/vcpkg/ports/fmt`, in `dev` | `project-build.sh`, on the steps of that package manager alone |
+| replace `clang-tidy` with a script that exits 0, in `dev` | `project-build.sh`, on the mistake it did not report |
 | `GCC_VERSIONS` naming a major the PPA serves only as a snapshot | the release check, naming the snapshot version |
 
 ## What this deliberately does not check

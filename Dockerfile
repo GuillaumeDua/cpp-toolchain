@@ -669,13 +669,17 @@ WORKDIR /
 CMD ["/bin/bash"]
 
 # ---------------------------------------------------------------------------------------------
-# Stage: validate-dev - the same check over the packages `dev` installs. See docs/IMAGES_VALIDATION.md
+# Stage: validate-dev - the same check over the packages `dev` installs,
+#   then a project built, tested and analyzed with the tools it ships. See docs/IMAGES_VALIDATION.md
 # ---------------------------------------------------------------------------------------------
 FROM dev AS validate-dev
 SHELL ["/bin/bash", "-c"]
 ARG BINUTILS_TARGETS
 COPY ./scripts/ /opt/cpp-toolchain-scripts/
+COPY ./test/project/ /opt/cpp-toolchain-scripts/checks/details/project/
 RUN bash /opt/cpp-toolchain-scripts/checks/details/toolchain-commands.sh
+# Normal variant only: a cross `dev` ships the same native tools, so a second run adds nothing but downloads that can fail.
+RUN [ -n "${BINUTILS_TARGETS}" ] || bash /opt/cpp-toolchain-scripts/checks/details/project-build.sh
 
 # A build that names no target builds the last stage in the file, which would otherwise be the check above.
 FROM dev

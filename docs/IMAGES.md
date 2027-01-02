@@ -37,10 +37,11 @@ docker run --rm --volume "${PWD}:/src" --workdir /src \
     ghcr.io/guillaumedua/cpp-toolchain:build-latest \
     g++ -std=c++23 main.cpp -o main
 
-# Interactive shell, working directory mounted
+# Interactive zsh, working directory mounted
+#   zsh ships in `dev` only: drop it from the end of the command to get bash, in any stage
 docker run --rm --interactive --tty \
     --volume "${PWD}:/workspace" --workdir /workspace \
-    ghcr.io/guillaumedua/cpp-toolchain:dev-latest
+    ghcr.io/guillaumedua/cpp-toolchain:dev-latest zsh
 ```
 
 ## Visual Studio Code - Dev container

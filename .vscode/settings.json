@@ -161,5 +161,6 @@
         "https://json.schemastore.org/github-workflow.json": ".github/workflows/*.yml",
         "https://raw.githubusercontent.com/renovatebot/renovate/main/renovate-schema.json": "renovate.json",
         "https://raw.githubusercontent.com/devcontainers/spec/main/schemas/devContainer.base.schema.json": ".devcontainer/devcontainer.json"
-    }
+    },
+    "cmake.sourceDirectory": "${workspaceFolder}/test/project"
 }

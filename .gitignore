@@ -6,6 +6,19 @@ CLAUDE.md
 __pycache__/
 *.py[cod]
 
-# Documentation site: the rendered output, and the doxygen and theme downloads that produce it
+# Caches, at any depth: clangd's index, and the doxygen and theme downloads under docs/details/
+.cache/
+
+# Build trees. Anchored, because scripts/build/ holds sources
+/build/
+/test/project/build/
+
+# What vcpkg and conan write beside their manifests in test/project/
+vcpkg_installed/
+CMakeUserPresets.json
+
+# Image digests build-stages.sh records
+/build-metadata/
+
+# Documentation site: the rendered output
 docs/output/
-docs/details/.cache/
