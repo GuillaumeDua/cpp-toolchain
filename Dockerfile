@@ -88,7 +88,7 @@ ARG CONAN_VERSION=2.36.0
 
 # Doxygen tags use underscores (Release_1_18_0) while the download asset uses dots - doxygen.sh derives both.
 # renovate: datasource=github-releases depName=doxygen/doxygen versioning=regex:^Release_(?<major>\d+)_(?<minor>\d+)_(?<patch>\d+)$
-ARG DOXYGEN_RELEASE=Release_1_18_0
+ARG DOXYGEN_RELEASE=Release_1_19_0
 
 # build2, from download.build2.org.
 #   Renovate reads the version directories listed there (renovate.json's `build2` custom datasource) rather than GitHub tags:
