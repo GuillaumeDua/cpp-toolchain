@@ -162,5 +162,5 @@
         "https://raw.githubusercontent.com/renovatebot/renovate/main/renovate-schema.json": "renovate.json",
         "https://raw.githubusercontent.com/devcontainers/spec/main/schemas/devContainer.base.schema.json": ".devcontainer/devcontainer.json"
     },
-    "cmake.sourceDirectory": "/mnt/c/DEV/PROJECTS/cpp/cpp-toolchain/test/project"
+    "cmake.sourceDirectory": "${workspaceFolder}/test/project"
 }
