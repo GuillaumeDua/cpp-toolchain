@@ -197,7 +197,7 @@ document.addEventListener('DOMContentLoaded',() => { initNavTree('images-validat
 <div class="contents">
 <div class="textblock"><p><a class="anchor" id="md_docs_2IMAGES__VALIDATION"></a></p>
 <p>A gate that answers one question: <b>do the published images still fill their purpose?</b></p>
-<p>Multiple things can quietly take that away, and neither shows up as a failed build:</p>
+<p>Several things can quietly take that away, and none shows up as a failed build:</p>
 <table class="markdownTable">
 <tr class="markdownTableHead">
 <th class="markdownTableHeadNone">Where  </th><th class="markdownTableHeadNone">What it can do  </th></tr>
@@ -211,8 +211,8 @@ document.addEventListener('DOMContentLoaded',() => { initNavTree('images-validat
 <td class="markdownTableBodyNone">any stage installing an apt package over a registered command  </td><td class="markdownTableBodyNone"><span class="tt">update-alternatives</span> records a link group and never looks at the path again, so a package shipping <span class="tt">/usr/bin/clang</span> has dpkg overwrite the link with no conflict and no warning  </td></tr>
 </table>
 <p>The <a href="https://github.com/GuillaumeDua/cpp-toolchain/blob/main/Dockerfile">Dockerfile</a> passes <span class="tt">--gcc-versions</span>, and the gate does not rely on it: it looks for every requested cross toolchain itself.</p>
-<h1 class="doxsection"><a class="anchor" id="the-two-rules"></a>
-The two rules</h1>
+<h1 class="doxsection"><a class="anchor" id="the-rules"></a>
+The rules</h1>
 <h2 class="doxsection"><a class="anchor" id="rule-1---no-version-number-is-written-down"></a>
 Rule 1 - No version number is written down</h2>
 <p><span class="tt">Renovate</span> owns every version, through the annotated <span class="tt">ARG</span> block at the top of the <a href="https://github.com/GuillaumeDua/cpp-toolchain/blob/main/Dockerfile"><span class="tt">Dockerfile</span></a>. <br  />
@@ -231,7 +231,7 @@ Rule 2 - What is installed is discovered, not declared</h2>
 <p>The compilers to exercise are obtained by asking the installers that put them there:</p>
 <div class="fragment"><div class="line">scripts/install/gcc.sh  --list-installed</div>
 <div class="line">scripts/install/llvm.sh --list-installed</div>
-</div><!-- fragment --><p><span class="tt">gcc.sh</span> and <span class="tt">llvm.sh</span> own how their packages are named, so they are the ones that can tell a compiler apart from the <span class="tt">gcc-&lt;major&gt;-base</span> and <span class="tt">gcc-&lt;major&gt;-multilib</span> packages that <span class="tt">libgcc-s1</span> and <span class="tt">libstdc++6</span> drag in. The gate holds no second opinion about it, and no helper of its own - the checks invoke those two scripts directly.</p>
+</div><!-- fragment --><p><span class="tt">gcc.sh</span> and <span class="tt">llvm.sh</span> own how their packages are named, so they are the ones that can tell a compiler apart from the <span class="tt">gcc-&lt;major&gt;-base</span> and <span class="tt">gcc-&lt;major&gt;-multilib</span> packages that <span class="tt">libgcc-s1</span> and <span class="tt">libstdc++6</span> drag in. The gate holds no second opinion about it, and no helper of its own - the checks invoke those scripts directly.</p>
 <p><span class="tt">--list-installed</span> is a pure query: it is dispatched before the root precondition, before <span class="tt">gcc.sh</span> adds the toolchain PPA, and before <span class="tt">llvm.sh</span> fetches the apt.llvm.org signing key. A check that asks what is installed must not modify what it is asking about.</p>
 <p>The gate passes no <span class="tt">--versions</span>, which is what makes it report <em>every</em> installed major. Given one explicitly, <span class="tt">--list-installed</span> narrows to it - <span class="tt">--versions="&gt;=13"</span> reports only the installed majors from 13 up.</p>
 <p>So a <span class="tt">GCC_VERSIONS="&gt;=15"</span> that resolved to two majors is exercised as two majors, and the selector is re-implemented nowhere.</p>
@@ -244,7 +244,7 @@ Rule 2 - What is installed is discovered, not declared</h2>
  <span class="tt">libstdc++6</span>, <span class="tt">libgcc-s1</span> and the other GCC runtime libraries are one package each per system, built from the newest GCC source the PPA carries, whatever <span class="tt">GCC_VERSIONS</span> names. While that source is a trunk snapshot, the PPA serves no release build of them, so failing would block every build until it publishes one. The warning names each such package, on both stages; it shows in the build log only.</p>
 <h1 class="doxsection"><a class="anchor" id="where-it-runs"></a>
 Where it runs</h1>
-<p>Five throwaway stages. <br  />
+<p>Throwaway stages, one per published stage. <br  />
  Nothing published inherits them, so no image gains a layer. <br  />
  The <a href="https://github.com/GuillaumeDua/cpp-toolchain/blob/main/Dockerfile">Dockerfile</a> ends with an unnamed <span class="tt">FROM dev</span>, so a bare <span class="tt">docker build .</span> builds <span class="tt">dev</span> and not a validate stage.</p>
 <div class="mermaidgraph">
@@ -324,6 +324,23 @@ flowchart TD
 <p>The name is then the expectation, checked in the <span class="tt">NEEDED</span> entry <span class="tt">inspect</span> reads and in the <span class="tt">stdlib=</span> line the payload prints. Accepting either implementation in either tree is what would let a <span class="tt">-stdlib=libc++</span> that quietly fell back to libstdc++ pass both. <br  />
  A binary in a tree whose name matches no known standard library fails.</p>
 <p><span class="tt">validate-build</span> ends by running <span class="tt">conan --version</span> as <span class="tt">nobody</span>: conan is installed by <span class="tt">pipx</span>, whose default location only the installing user can reach.</p>
+<h2 class="doxsection"><a class="anchor" id="a-project-built-with-the-tools"></a>
+A project built with the tools</h2>
+<p><span class="tt">validate-dev</span> runs <span class="tt">project-build.sh</span>, which builds <a href="https://github.com/GuillaumeDua/cpp-toolchain/tree/main/test/project"><span class="tt">test/project/</span></a> the way a user of the image would, once with <span class="tt">g++</span> and once with <span class="tt">clang++</span>:</p>
+<table class="markdownTable">
+<tr class="markdownTableHead">
+<th class="markdownTableHeadNone">Step  </th><th class="markdownTableHeadNone">Proves  </th></tr>
+<tr class="markdownTableRowOdd">
+<td class="markdownTableBodyNone">CMake, Ninja, CTest  </td><td class="markdownTableBodyNone">the project configures, builds, and its tests run  </td></tr>
+<tr class="markdownTableRowEven">
+<td class="markdownTableBodyNone">the same, with <span class="tt">{fmt}</span> from vcpkg  </td><td class="markdownTableBodyNone">vcpkg fetches and builds a port, and CMake finds it  </td></tr>
+<tr class="markdownTableRowOdd">
+<td class="markdownTableBodyNone">the same, with <span class="tt">{fmt}</span> from Conan  </td><td class="markdownTableBodyNone">Conan accepts the compiler version, provides the package, and CMake finds it  </td></tr>
+<tr class="markdownTableRowEven">
+<td class="markdownTableBodyNone">clang-tidy  </td><td class="markdownTableBodyNone">it parses the standard library headers, and reports the mistake in <span class="tt">use_after_move.cpp</span>  </td></tr>
+</table>
+<p>The vcpkg and Conan steps need the network. The script retries each download, then CI retries the whole stage when the log names a transient failure, as it does for every stage. <span class="tt">project-build.sh</span> runs for the normal variant only: a <span class="tt">-cross</span> <span class="tt">dev</span> ships the same native tools.</p>
+<p>vcpkg takes the <span class="tt">{fmt}</span> version its own release carries. Conan takes the one <a href="https://github.com/GuillaumeDua/cpp-toolchain/blob/main/test/project/conanfile.txt"><span class="tt">conanfile.txt</span></a> pins, an exception to rule 1: a floating version would let a bad <span class="tt">{fmt}</span> release fail every build. Renovate bumps it, which is why <span class="tt">renovate.json</span> empties <span class="tt">ignorePaths</span>: its recommended preset skips every <span class="tt">test/</span> directory.</p>
 <h2 class="doxsection"><a class="anchor" id="parity-the-same-library-on-both-sides"></a>
 Parity: the same library on both sides</h2>
 <p>Running the binaries proves the runtime works. It does not say <em>why</em> when it does not, because a version skew surfaces as an unresolved symbol and names nothing useful.</p>
@@ -331,8 +348,8 @@ Parity: the same library on both sides</h2>
 <div class="fragment"><div class="line">$ cxx-stdlib-parity.sh record /validate/stdlib.expected</div>
 <div class="line">  libc++ libc++.so.1 22.1.8 LIBCPP_ABI_1</div>
 <div class="line">  libstdc++ libstdc++.so.6 16 GLIBCXX_3.4.35</div>
-</div><!-- fragment --><p>The <span class="tt">SONAME</span> is the key, because it carries the whole contract: it is what the linker writes into a binary and the only name the loader ever looks up. Two libc++ releases coexist exactly when their SONAMEs differ, so counting installed libraries would report a conflict where the <span class="tt">SONAME</span> reports none - <a class="el" href="check-scripts.html#md_scripts_2checks_2README" title="scripts/checks/README.md"><span class="tt">scripts/checks/README.md</span></a> covers how apt.llvm.org arranges that. It also collapses multilib for free: the 32-bit and x32 libstdc++ share a <span class="tt">SONAME</span> with the 64-bit one, so <span class="tt">build</span>'s three rows and <span class="tt">runtime</span>'s one are the same single line.</p>
-<p>The two implementations are then compared differently, because only one of them is ordered:</p>
+</div><!-- fragment --><p>The <span class="tt">SONAME</span> is the key, because it carries the whole contract: it is what the linker writes into a binary and the only name the loader ever looks up. Two libc++ releases coexist exactly when their SONAMEs differ, so counting installed libraries would report a conflict where the <span class="tt">SONAME</span> reports none - <a class="el" href="check-scripts.html#md_scripts_2checks_2README" title="scripts/checks/README.md"><span class="tt">scripts/checks/README.md</span></a> covers how apt.llvm.org arranges that. It also collapses multilib for free: the 32-bit and x32 libstdc++ share a <span class="tt">SONAME</span> with the 64-bit one, so <span class="tt">build</span> and <span class="tt">runtime</span> record the same single line.</p>
+<p>The implementations are then compared differently, because only <span class="tt">libstdc++</span> is ordered:</p>
 <table class="markdownTable">
 <tr class="markdownTableHead">
 <th class="markdownTableHeadNone">Implementation  </th><th class="markdownTableHeadNone"><span class="tt">version</span>  </th><th class="markdownTableHeadNone"><span class="tt">abi</span>  </th><th class="markdownTableHeadNone">Why  </th></tr>
@@ -342,16 +359,16 @@ Parity: the same library on both sides</h2>
 <td class="markdownTableBodyNone"><span class="tt">libc++</span>  </td><td class="markdownTableBodyNone">equal  </td><td class="markdownTableBodyNone">equal  </td><td class="markdownTableBodyNone">no symbol versions at all, so there is no ordering to be lenient with  </td></tr>
 </table>
 <p>Both sides read their answer from <a href="https://github.com/GuillaumeDua/cpp-toolchain/blob/main/scripts/checks/cxx-stdlibs.sh"><span class="tt">cxx-stdlibs.sh</span></a>, whose library view needs no compiler, no binutils and no headers - which is what lets it answer inside <span class="tt">runtime</span> at all.</p>
-<p>Two things it will not pretend to know:</p>
+<p>What it will not pretend to know:</p>
 <ul>
 <li><b>The Debian revision is stripped</b>, so two apt.llvm.org snapshots of one upstream release both read <span class="tt">22.1.8</span>. Parity is the <em>precise</em> signal; <span class="tt">run</span> remains the ground truth.</li>
 <li><b>One <span class="tt">SONAME</span> answered by two releases is refused, not collapsed.</b> Which of them a binary loads is the loader's decision, so neither side of the comparison would mean anything. A binutils-less image is where that can arise: <span class="tt">cxx-stdlibs.sh</span> then approximates the <span class="tt">SONAME</span> from the file name, and the name alone cannot tell <span class="tt">libc++.so.1.0.20</span> from <span class="tt">libc++.so.1</span>. These images install one libc++ and never meet it - <span class="tt">llvm.sh --mode=runtime</span> refuses the majors whose packages carried one, and apt refuses two libc++ <span class="tt">-dev</span> at once - but the check says so rather than picking one.</li>
 </ul>
-<p>Cross targets are the one thing taken from the build argument rather than from the image. <span class="tt">BINUTILS_TARGETS</span> is expanded by <span class="tt">binutils.sh --list-targets</span>, so an alias such as <span class="tt">common</span> resolves to the triplets it names. Asking the image what it installed would agree with whatever happened - including a target <a href="https://github.com/GuillaumeDua/cpp-toolchain/blob/main/scripts/install/binutils.sh">binutils.sh</a> skipped silently, which is the failure this is here to catch.</p>
+<p>Cross targets are taken from the build argument rather than from the image. <span class="tt">BINUTILS_TARGETS</span> is expanded by <span class="tt">binutils.sh --list-targets</span>, so an alias such as <span class="tt">common</span> resolves to the triplets it names. Asking the image what it installed would agree with whatever happened - including a target <a href="https://github.com/GuillaumeDua/cpp-toolchain/blob/main/scripts/install/binutils.sh">binutils.sh</a> skipped silently, which is the failure this is here to catch.</p>
 <h1 class="doxsection"><a class="anchor" id="the-scripts"></a>
 The scripts</h1>
 <p>All live under <a href="https://github.com/GuillaumeDua/cpp-toolchain/tree/main/scripts/checks"><span class="tt">scripts/checks/</span></a>, and the gate runs them from inside a built image.</p>
-<p>Two of them are implementation details of this repository - they know its package origins and ask its installers what is present - so they sit in <a href="https://github.com/GuillaumeDua/cpp-toolchain/tree/main/scripts/checks/details"><span class="tt">scripts/checks/details/</span></a>:</p>
+<p>Those tied to this repository - its package origins, its installers, its test project - sit in <a href="https://github.com/GuillaumeDua/cpp-toolchain/tree/main/scripts/checks/details"><span class="tt">scripts/checks/details/</span></a>:</p>
 <table class="markdownTable">
 <tr class="markdownTableHead">
 <th class="markdownTableHeadNone">Script in <a href="https://github.com/GuillaumeDua/cpp-toolchain/tree/main/scripts/checks/details"><span class="tt">details/</span></a>  </th><th class="markdownTableHeadNone">Purpose  </th></tr>
@@ -363,8 +380,10 @@ The scripts</h1>
 <td class="markdownTableBodyNone"><code>cxx-runtime.sh &lt;compile|inspect|run&gt; &lt;directory&gt;</code>  </td><td class="markdownTableBodyNone">build the payload, prove it links dynamically, prove it runs  </td></tr>
 <tr class="markdownTableRowEven">
 <td class="markdownTableBodyNone"><code>cxx-stdlib-parity.sh &lt;record|verify&gt; &lt;file&gt;</code>  </td><td class="markdownTableBodyNone">the stage that runs the binaries has the libraries the stage that built them used  </td></tr>
+<tr class="markdownTableRowOdd">
+<td class="markdownTableBodyNone"><span class="tt">project-build.sh</span>  </td><td class="markdownTableBodyNone">CMake, Ninja, CTest, clang-tidy, vcpkg and Conan work together on a small project  </td></tr>
 </table>
-<p>One level up sit the two that depend on nothing here. The gate uses both, but they answer on any machine, checkout or not:</p>
+<p>One level up sit those that depend on nothing here. They answer on any machine, checkout or not:</p>
 <table class="markdownTable">
 <tr class="markdownTableHead">
 <th class="markdownTableHeadNone">Script in <a href="https://github.com/GuillaumeDua/cpp-toolchain/tree/main/scripts/checks"><span class="tt">checks/</span></a>  </th><th class="markdownTableHeadNone">Purpose  </th><th class="markdownTableHeadNone">Used by  </th></tr>
@@ -375,8 +394,8 @@ The scripts</h1>
 <tr class="markdownTableRowOdd">
 <td class="markdownTableBodyNone"><span class="tt">c-stdlibs.sh [--format]</span>  </td><td class="markdownTableBodyNone">which C standard library is installed, and what ABI it exposes  </td><td class="markdownTableBodyNone"><span class="tt">cxx-toolchain-versions.sh</span>  </td></tr>
 </table>
-<p><span class="tt">package-origins.sh</span> uses it for the one thing it cannot write down: apt.llvm.org has spelled the libc++ runtime three ways - <span class="tt">libc++1-17t64</span>, <span class="tt">libc++1-18</span>, then plain <span class="tt">libc++1</span> from LLVM 20, where the major left the name altogether. A check naming one of those keeps passing on the two it cannot see, so the package is discovered from the installed library instead and origin asserted on whatever answer comes back.</p>
-<p>The <span class="tt">details/</span> pair reaches <a href="https://github.com/GuillaumeDua/cpp-toolchain/tree/main/scripts/install"><span class="tt">scripts/install/</span></a> by relative path, which is why the validate stages copy <span class="tt">scripts/</span> whole rather than <span class="tt">scripts/checks/details/</span> alone. A layout that separates the two fails with <span class="tt">cannot find scripts/install two levels above scripts/checks/details</span> rather than silently finding no compilers.</p>
+<p><span class="tt">package-origins.sh</span> uses <span class="tt">cxx-stdlibs.sh</span> for a name it cannot write down: apt.llvm.org has changed how it spells the libc++ runtime - <span class="tt">libc++1-17t64</span>, <span class="tt">libc++1-18</span>, then plain <span class="tt">libc++1</span> from LLVM 20, where the major left the name altogether. A check naming one of those keeps passing on the spellings it cannot see, so the package is discovered from the installed library instead and origin asserted on whatever answer comes back.</p>
+<p>Scripts in <span class="tt">details/</span> reach <a href="https://github.com/GuillaumeDua/cpp-toolchain/tree/main/scripts/install"><span class="tt">scripts/install/</span></a> by relative path, which is why the validate stages copy <span class="tt">scripts/</span> whole rather than <span class="tt">scripts/checks/details/</span> alone. A layout that separates them fails with <span class="tt">cannot find scripts/install two levels above scripts/checks/details</span> rather than silently finding no compilers.</p>
 <p>This is not <a href="https://github.com/GuillaumeDua/cpp-toolchain/tree/main/scripts/internal"><span class="tt">scripts/internal/</span></a>, which holds the repository's own tooling and which <span class="tt">.dockerignore</span> keeps out of the build context. These checks have to ship <em>into</em> the image in order to validate it. The helpers both sets of scripts source live in <a href="https://github.com/GuillaumeDua/cpp-toolchain/tree/main/scripts/lib"><span class="tt">scripts/lib/</span></a>, which is in the build context like <span class="tt">install/</span> and <span class="tt">checks/</span> and needs no exception of its own.</p>
 <p>Each reports <b>every</b> failure before exiting, so one run tells you everything that is wrong.</p>
 <h2 class="doxsection"><a class="anchor" id="standards-detection"></a>
@@ -389,7 +408,7 @@ Standards detection</h2>
 <div class="line">c++26 -&gt; __cplusplus=202400</div>
 </div><!-- fragment --><p>Order by <span class="tt">__cplusplus</span>, never by the flag name: sorting <span class="tt">c++98 c++11 c++26</span> as text or as versions puts <span class="tt">c++98</span> last, because 98 is greater than 26.</p>
 <p><span class="tt">--stable</span> keeps only final spellings, dropping drafts such as <span class="tt">c++2c</span>. A draft and the final name it anticipates share a <span class="tt">__cplusplus</span> value, so the payload is compiled once per distinct value rather than once per spelling.</p>
-<p>Which standards are reported and how they are reported are two separate choices. <span class="tt">--stable</span> and <span class="tt">--greatest</span> pick the rows; <span class="tt">--format</span> narrows each row to one field, which is what makes the output usable as a value rather than as a report:</p>
+<p>Which standards are reported and how they are reported are separate choices. <span class="tt">--stable</span> and <span class="tt">--greatest</span> pick the rows; <span class="tt">--format</span> narrows each row to one field, which is what makes the output usable as a value rather than as a report:</p>
 <div class="fragment"><div class="line">$ scripts/checks/cxx-standards.sh --greatest --stable --format=std g++-16</div>
 <div class="line">c++26</div>
 <div class="line"> </div>
@@ -450,6 +469,9 @@ Running it locally</h1>
 <div class="line">GCC_VERSIONS=15 LLVM_VERSIONS=22 scripts/checks/details/package-origins.sh build</div>
 <div class="line"> </div>
 <div class="line">scripts/checks/details/toolchain-commands.sh</div>
+<div class="line"> </div>
+<div class="line"># Needs every tool `dev` ships</div>
+<div class="line">scripts/checks/details/project-build.sh</div>
 </div><!-- fragment --><p><span class="tt">toolchain-commands.sh</span> answers for the host it runs on, so on a machine whose <span class="tt">clang</span> was installed from the distribution rather than through an alternative it reports exactly the fault it exists to catch.</p>
 <p><span class="tt">record</span> and <span class="tt">verify</span> back to back on one host trivially agree - what they are for is running either side of the <span class="tt">COPY --from</span>. To watch one fail, edit a version in the recorded file and verify again.</p>
 <p>To narrow the matrix, copy <span class="tt">scripts/</span> elsewhere and stub <span class="tt">gcc.sh</span>/<span class="tt">llvm.sh</span> <span class="tt">--list-installed</span> to return only the majors you care about.</p>
@@ -481,6 +503,10 @@ Proving the gate can fail</h1>
 <td class="markdownTableBodyNone"><span class="tt">apt-get install -y clang</span> in <span class="tt">static-analysis</span>  </td><td class="markdownTableBodyNone">the command check, naming <span class="tt">/usr/bin/clang</span> and the major it points at  </td></tr>
 <tr class="markdownTableRowOdd">
 <td class="markdownTableBodyNone"><span class="tt">apt-get install -y g++-aarch64-linux-gnu</span> at the end of a <span class="tt">-cross</span> <span class="tt">build</span>  </td><td class="markdownTableBodyNone">the command check, naming <span class="tt">/usr/bin/aarch64-linux-gnu-g++</span>  </td></tr>
+<tr class="markdownTableRowEven">
+<td class="markdownTableBodyNone"><span class="tt">rm -rf /opt/pipx</span>, or <span class="tt">rm -rf /opt/vcpkg/ports/fmt</span>, in <span class="tt">dev</span>  </td><td class="markdownTableBodyNone"><span class="tt">project-build.sh</span>, on the steps of that package manager alone  </td></tr>
+<tr class="markdownTableRowOdd">
+<td class="markdownTableBodyNone">replace <span class="tt">clang-tidy</span> with a script that exits 0, in <span class="tt">dev</span>  </td><td class="markdownTableBodyNone"><span class="tt">project-build.sh</span>, on the mistake it did not report  </td></tr>
 <tr class="markdownTableRowEven">
 <td class="markdownTableBodyNone"><span class="tt">GCC_VERSIONS</span> naming a major the PPA serves only as a snapshot  </td><td class="markdownTableBodyNone">the release check, naming the snapshot version  </td></tr>
 </table>

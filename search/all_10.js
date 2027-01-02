@@ -19,7 +19,7 @@ var searchData=
   ['rollback_16',['Rollback',['../release-process.html#rollback',1,'']]],
   ['rule_201_20no_20version_20number_20is_20written_20down_17',['Rule 1 - No version number is written down',['../images-validation.html#rule-1---no-version-number-is-written-down',1,'']]],
   ['rule_202_20what_20is_20installed_20is_20discovered_20not_20declared_18',['Rule 2 - What is installed is discovered, not declared',['../images-validation.html#rule-2---what-is-installed-is-discovered-not-declared',1,'']]],
-  ['rules_19',['The two rules',['../images-validation.html#the-two-rules',1,'']]],
+  ['rules_19',['The rules',['../images-validation.html#the-rules',1,'']]],
   ['run_20without_20a_20toolchain_20runtime_20',['Run without a toolchain - &lt;span class=&quot;tt&quot;&gt;runtime&lt;/span&gt;',['../images.html#run-without-a-toolchain---runtime',1,'']]],
   ['running_20it_20locally_21',['Running it locally',['../images-validation.html#running-it-locally',1,'']]],
   ['runs_22',['Where it runs',['../images-validation.html#where-it-runs',1,'']]],

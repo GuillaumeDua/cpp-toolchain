@@ -8,12 +8,13 @@ var how_to_contribute =
     [ "How images get published", "how-to-contribute.html#how-images-get-published", null ],
     [ "Related docs", "how-to-contribute.html#related-docs", null ],
     [ "Images validation", "images-validation.html", [
-      [ "The two rules", "images-validation.html#the-two-rules", [
+      [ "The rules", "images-validation.html#the-rules", [
         [ "Rule 1 - No version number is written down", "images-validation.html#rule-1---no-version-number-is-written-down", null ],
         [ "Rule 2 - What is installed is discovered, not declared", "images-validation.html#rule-2---what-is-installed-is-discovered-not-declared", null ]
       ] ],
       [ "Where it runs", "images-validation.html#where-it-runs", null ],
       [ "What is checked", "images-validation.html#what-is-checked", [
+        [ "A project built with the tools", "images-validation.html#a-project-built-with-the-tools", null ],
         [ "Parity: the same library on both sides", "images-validation.html#parity-the-same-library-on-both-sides", null ]
       ] ],
       [ "The scripts", "images-validation.html#the-scripts", [
